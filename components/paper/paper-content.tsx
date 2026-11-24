@@ -9,7 +9,7 @@ import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartToo
 import { cn } from "@/lib/utils";
 import { formatDateTime, taipeiDayKey, TZ_LABEL } from "@/lib/time";
 import type { ShareSchedule } from "@/lib/share";
-import { bestPaperStrategy, liveWindow, PaperVsLive, parseLive, type LiveCapital, type LiveJfmTrade } from "@/components/paper/paper-vs-live";
+import { bestPaperStrategy, inSpans, liveWindow, PaperVsLive, parseLive, type LiveCapital, type LiveJfmTrade } from "@/components/paper/paper-vs-live";
 
 /** One jfm_observe row: a finished jump-fade episode with simulated fills. PnL in USDT, combined_trades signs. */
 export interface PaperEpisode {
@@ -287,15 +287,22 @@ export function PaperContent({
     const ids = new Set(bookCapital.map((r) => r.runId));
     return live.filter((t) => ids.has(t.run_id));
   }, [live, bookCapital]);
-  const [liveRunSel, setLiveRun] = useState<string | null>(null);
-  const liveRun = liveRunSel && (liveRunSel === "all" || liveRuns.some((r) => r.runId === liveRunSel)) ? liveRunSel : liveRuns[0]?.runId ?? "all";
+  // Several runs can be chosen; default the newest. Ids from another book are dropped.
+  const [liveRunSel, setLiveRun] = useState<string[] | null>(null);
+  const liveRun = useMemo(() => {
+    const valid = (liveRunSel ?? []).filter((id) => liveRuns.some((r) => r.runId === id));
+    return valid.length > 0 ? valid : liveRuns[0] ? [liveRuns[0].runId] : [];
+  }, [liveRunSel, liveRuns]);
+  const toggleLiveRun = (id: string) =>
+    setLiveRun(liveRun.includes(id) ? (liveRun.length > 1 ? liveRun.filter((x) => x !== id) : liveRun) : [...liveRun, id]);
+  const allLiveRuns = liveRuns.length > 0 && liveRun.length === liveRuns.length;
   const [selP, setSelP] = useState<Selection | null>(null);
   const defaultP = useMemo<Selection>(() => {
     let best: string | null = null;
     const win = liveWindow(bookCapital, liveRun);
     if (mode === "pta" && win) {
-      const runTrades = bookLive.filter((t) => liveRun === "all" || t.run_id === liveRun);
-      best = bestPaperStrategy(rows.filter((r) => r.t_sig >= win.start && r.t_sig <= win.end), parseLive(runTrades, share));
+      const runTrades = bookLive.filter((t) => liveRun.includes(t.run_id));
+      best = bestPaperStrategy(rows.filter((r) => inSpans(r.t_sig, win.spans)), parseLive(runTrades, share));
     }
     return { strategy: best ?? strategies[0] ?? "all", venue: "all", run: "all" };
   }, [mode, rows, bookLive, bookCapital, liveRun, share, strategies]);
@@ -424,11 +431,16 @@ export function PaperContent({
               <div className="flex flex-wrap items-center gap-1">
                 <span className="w-14 text-xs text-muted-foreground">Run</span>
                 {liveRuns.map((r) => (
-                  <Button key={r.runId} size="sm" variant={r.runId === liveRun ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => setLiveRun(r.runId)}>
+                  <Button key={r.runId} size="sm" variant={liveRun.includes(r.runId) ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => toggleLiveRun(r.runId)}>
                     {fmt(r.fromMs)} – {r.toMs == null ? "now" : fmt(r.toMs)} · {r.capital.toLocaleString("en-US")} U · {r.trades}
                   </Button>
                 ))}
-                <Button size="sm" variant={liveRun === "all" ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => setLiveRun("all")}>
+                <Button
+                  size="sm"
+                  variant={allLiveRuns ? "default" : "outline"}
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setLiveRun(allLiveRuns ? null : liveRuns.map((r) => r.runId))}
+                >
                   All runs
                 </Button>
               </div>

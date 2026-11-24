@@ -50,15 +50,25 @@ function capitalAt(runs: LiveCapital[], t: number): number | null {
   return c;
 }
 
-/** The PTA window: the chosen live run's span, or all live runs' (open ends at now). */
-export function liveWindow(runs: LiveCapital[], runId: string): { start: number; end: number } | null {
-  const chosen = runId === "all" ? runs : runs.filter((r) => r.runId === runId);
-  if (chosen.length === 0) return null;
-  return {
-    start: Math.min(...chosen.map((r) => r.fromMs)),
-    end: Math.max(...chosen.map((r) => r.toMs ?? Date.now())),
-  };
+/**
+ * The PTA window: the chosen live runs' spans (open ends at now). Paper counts
+ * only inside a span, so gaps between non-adjacent runs are left out; `start`
+ * and `end` are the outer bounds, for display.
+ */
+export function liveWindow(
+  runs: LiveCapital[],
+  runIds: readonly string[]
+): { start: number; end: number; spans: [number, number][] } | null {
+  const ids = new Set(runIds);
+  const spans = runs
+    .filter((r) => ids.has(r.runId))
+    .map((r): [number, number] => [r.fromMs, r.toMs ?? Date.now()])
+    .sort((a, b) => a[0] - b[0]);
+  if (spans.length === 0) return null;
+  return { start: spans[0][0], end: Math.max(...spans.map((s) => s[1])), spans };
 }
+
+export const inSpans = (t: number, spans: [number, number][]) => spans.some(([a, b]) => t >= a && t <= b);
 
 /** The paper fields PTA needs (a parsed jfm_observe row). */
 export interface PtaPaperRow {
@@ -228,14 +238,15 @@ export function PaperVsLive({
   live: LiveJfmTrade[];
   liveCapital: LiveCapital[];
   /** Live run id, or "all". The window is its span. */
-  liveRun: string;
+  /** Chosen live run ids; the window is their spans. */
+  liveRun: readonly string[];
   /** Paper account size per strategy (one venue). */
   paperCapitals: Map<string, number>;
   share: ShareSchedule;
   paperLabel: string;
 }) {
   const liveAll = useMemo(
-    () => parseLive(liveRaw, share).filter((l) => liveRun === "all" || l.runId === liveRun),
+    () => parseLive(liveRaw, share).filter((l) => liveRun.includes(l.runId)),
     [liveRaw, share, liveRun]
   );
   const [unit, setUnit] = useState<"bp" | "usd">("bp");
@@ -257,10 +268,10 @@ export function PaperVsLive({
     const onVenue = paper.filter((p) => venues.has(p.venue));
     const win = liveWindow(liveCapital, liveRun);
     if (liveAll.length === 0 || onVenue.length === 0 || !win) return null;
-    // The window follows live: the chosen run's start to its end (or now).
-    const { start, end } = win;
+    // The window follows live: each chosen run's start to its end (or now).
+    const { start, end, spans } = win;
     const live = liveAll;
-    const pap = onVenue.filter((p) => p.t_sig >= start && p.t_sig <= end);
+    const pap = onVenue.filter((p) => inSpans(p.t_sig, spans));
     const pairs = matchTrades(live, pap);
     const both = pairs.filter((x) => x.live && x.paper);
 
@@ -336,7 +347,7 @@ export function PaperVsLive({
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Paper vs live</CardTitle>
           <CardDescription className="text-xs">
-            Paper: {paperLabel}, only on the live venue ({view.venues}). Live: {liveCapital[0]?.strategy ?? "—"}, {liveRun === "all" ? "all live runs" : "the chosen run"}. Window{" "}
+            Paper: {paperLabel}, only on the live venue ({view.venues}). Live: {liveCapital[0]?.strategy ?? "—"}, {liveRun.length === 1 ? "the chosen run" : `${liveRun.length} runs`}. Window{" "}
             {fmt(view.start)} – {fmt(view.end)} {TZ_LABEL}, the live run&apos;s start to its end (or now). Matched = same symbol and side, paper signal within 10 min before / 2 min after
             the live entry. bp = PnL after fees ÷ entry notional. Paper U is rescaled from its account ({paperAccounts} U) to the live
             run&apos;s capital at the time (now {(capitalAt(liveCapital, Date.now()) ?? 0).toLocaleString("en-US")} U); all U are your share.
