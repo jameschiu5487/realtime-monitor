@@ -250,7 +250,9 @@ export function PaperContent({
   // account. Both modes pick two selections, A and B: combine adds them up
   // (plus their own lines), compare puts them side by side.
   const strategies = useMemo(() => strategyOrder(rows), [rows]);
-  const [mode, setMode] = useState<"combine" | "compare" | "pta">("combine");
+  const [mode, setMode] = useState<"solo" | "combine" | "compare" | "pta">("combine");
+  // Solo: just A, with combine's stats, tables and charts.
+  const solo = mode === "solo";
   const [hideDup, setHideDup] = useState(true);
   const [selA, setSelA] = useState<Selection | null>(null);
   const [selB, setSelB] = useState<Selection | null>(null);
@@ -326,12 +328,13 @@ export function PaperContent({
   // A + B as a union, so an episode in both selections is counted once. Each
   // selection is its own 10,000 U account unless one contains the other.
   const combined = useMemo(() => {
+    if (solo) return { rows: rowsA, capital: accountCapital(rowsA, capitals), tag: (): string => "A" };
     const inA = new Set(rowsA.map(rowKey));
     const inB = new Set(rowsB.map(rowKey));
     const union = [...rowsA, ...rowsB.filter((r) => !inA.has(rowKey(r)))];
     const tag = (r: PaperRow) => (inA.has(rowKey(r)) && inB.has(rowKey(r)) ? "A+B" : inA.has(rowKey(r)) ? "A" : "B");
     return { rows: union, capital: accountCapital(union, capitals), tag };
-  }, [rowsA, rowsB, capitals]);
+  }, [rowsA, rowsB, capitals, solo]);
   const shown = combined.rows;
   const stats = useMemo(() => computeStats(shown, combined.capital), [shown, combined.capital]);
   const capital = combined.capital;
@@ -394,9 +397,9 @@ export function PaperContent({
       )}
 
       <div className="flex flex-wrap items-center gap-1">
-        {(["combine", "compare", "pta"] as const).map((m) => (
+        {(["solo", "combine", "compare", "pta"] as const).map((m) => (
           <Button key={m} size="sm" variant={m === mode ? "default" : "outline"} className="h-7 px-3 text-xs" onClick={() => setMode(m)}>
-            {m === "combine" ? "Combine" : m === "compare" ? "Compare" : "PTA (vs live)"}
+            {m === "solo" ? "Solo" : m === "combine" ? "Combine" : m === "compare" ? "Compare" : "PTA (vs live)"}
           </Button>
         ))}
         <Button size="sm" variant={hideDup ? "default" : "outline"} className="ml-2 h-7 px-2 text-xs" onClick={() => setHideDup((v) => !v)}>
@@ -456,19 +459,21 @@ export function PaperContent({
         </>
       ) : (
       <>
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className={cn("grid gap-3", !solo && "lg:grid-cols-2")}>
           <Card>
             <CardContent className="space-y-1 p-3">
-              <div className="text-xs font-semibold" style={{ color: COMPARE_COLORS.a }}>A</div>
+              <div className="text-xs font-semibold" style={{ color: COMPARE_COLORS.a }}>{solo ? "Strategy" : "A"}</div>
               <SelectionPicker strategies={strategies} resolved={lineA} onChange={setSelA} />
             </CardContent>
           </Card>
+          {!solo && (
           <Card>
             <CardContent className="space-y-1 p-3">
               <div className="text-xs font-semibold" style={{ color: COMPARE_COLORS.b }}>B</div>
               <SelectionPicker strategies={strategies} resolved={lineB} onChange={setSelB} />
             </CardContent>
           </Card>
+          )}
         </div>
 
       {mode === "compare" && (
@@ -510,9 +515,9 @@ export function PaperContent({
         </Card>
       )}
 
-      {mode === "combine" && (
+      {(mode === "combine" || solo) && (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        <Stat label={`A + B return (on ${capital.toLocaleString("en-US")} U)`} value={pctOf(stats.total, 2, capital)} className={tone(stats.total)} />
+        <Stat label={`${solo ? "Return" : "A + B return"} (on ${capital.toLocaleString("en-US")} U)`} value={pctOf(stats.total, 2, capital)} className={tone(stats.total)} />
         <Stat label="Total PnL (U)" value={usd(stats.total)} className={tone(stats.total)} />
         <Stat label="Trades" value={String(stats.n)} />
         <Stat label="Win rate" value={stats.winRate == null ? "—" : `${(stats.winRate * 100).toFixed(1)}%`} />
@@ -528,8 +533,10 @@ export function PaperContent({
           <CardTitle className="text-base">Cumulative PnL</CardTitle>
           <CardDescription className="text-xs">
             After fees, in flat-time order. Each strategy × venue is its own paper account, sized from its largest fill ÷
-            size_frac (A {statsA.capital.toLocaleString("en-US")} U, B {statsB.capital.toLocaleString("en-US")} U). A + B
-            (combine) counts an episode in both once, and its % is of {capital.toLocaleString("en-US")} U.
+            size_frac{" "}
+            {solo
+              ? `(${statsA.capital.toLocaleString("en-US")} U).`
+              : `(A ${statsA.capital.toLocaleString("en-US")} U, B ${statsB.capital.toLocaleString("en-US")} U). A + B (combine) counts an episode in both once, and its % is of ${capital.toLocaleString("en-US")} U.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 px-2 sm:px-6">
@@ -546,7 +553,7 @@ export function PaperContent({
               <ChartContainer
                 config={{
                   [unit === "pct" ? "aPct" : "a"]: { label: `A ${selectionLabel(lineA.sel)}`, color: COMPARE_COLORS.a },
-                  [unit === "pct" ? "bPct" : "b"]: { label: `B ${selectionLabel(lineB.sel)}`, color: COMPARE_COLORS.b },
+                  ...(solo ? {} : { [unit === "pct" ? "bPct" : "b"]: { label: `B ${selectionLabel(lineB.sel)}`, color: COMPARE_COLORS.b } }),
                   ...(mode === "combine"
                     ? { [unit === "pct" ? "cPct" : "c"]: { label: `A + B (on ${capital.toLocaleString("en-US")} U)`, color: COMBINED_COLOR } }
                     : {}),
@@ -560,7 +567,7 @@ export function PaperContent({
                   <ReferenceLine y={0} stroke="currentColor" opacity={0.3} />
                   <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmt(Number(p?.[0]?.payload?.ts))} />} />
                   <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
-                  {(mode === "combine" ? (["a", "b", "c"] as const) : (["a", "b"] as const)).map((k) => (
+                  {(solo ? (["a"] as const) : mode === "combine" ? (["a", "b", "c"] as const) : (["a", "b"] as const)).map((k) => (
                     <Line
                       key={k}
                       dataKey={unit === "pct" ? `${k}Pct` : k}
@@ -618,7 +625,7 @@ export function PaperContent({
             )}
           </CardContent>
         </Card>
-        {mode === "combine" && (
+        {(mode === "combine" || solo) && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">By exit reason</CardTitle>
@@ -649,7 +656,7 @@ export function PaperContent({
         )}
       </div>
 
-      {mode === "combine" && (
+      {(mode === "combine" || solo) && (
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Trades</CardTitle>
@@ -661,7 +668,7 @@ export function PaperContent({
               <thead className="sticky top-0 z-10 bg-card text-muted-foreground">
                 <tr className="border-b">
                   {["Line", "Signal", "Flat", "Symbol", "Side", "Entry", "Exit", "Qty", "Notional (U)", "Exit reason", "Price PnL", "Fee", "Total PnL", "Return on notional"].map((h, i) => (
-                    <th key={h} className={cn("whitespace-nowrap px-2 py-1.5 font-medium", i < 5 || i === 9 ? "text-left" : "text-right")}>
+                    <th key={h} className={cn("whitespace-nowrap px-2 py-1.5 font-medium", i < 5 || i === 9 ? "text-left" : "text-right", solo && i === 0 && "hidden")}>
                       {h}
                     </th>
                   ))}
@@ -670,7 +677,7 @@ export function PaperContent({
               <tbody>
                 {table.map((r) => (
                   <tr key={rowKey(r)} className="border-b last:border-0">
-                    <td className="px-2 py-1.5 font-sans font-semibold" style={{ color: combined.tag(r) === "B" ? COMPARE_COLORS.b : combined.tag(r) === "A" ? COMPARE_COLORS.a : COMBINED_COLOR }}>
+                    <td className={cn("px-2 py-1.5 font-sans font-semibold", solo && "hidden")} style={{ color: combined.tag(r) === "B" ? COMPARE_COLORS.b : combined.tag(r) === "A" ? COMPARE_COLORS.a : COMBINED_COLOR }}>
                       {combined.tag(r)}
                     </td>
                     <td className="whitespace-nowrap px-2 py-1.5">{fmt(r.t_sig)}</td>
