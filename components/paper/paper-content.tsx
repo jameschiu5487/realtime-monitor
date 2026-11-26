@@ -346,7 +346,8 @@ export function PaperContent({
     let ca = 0;
     let cb = 0;
     let cc = 0;
-    const times = [...new Set([...ma.keys(), ...mb.keys()])].sort((x, y) => x - y);
+    // Solo plots A alone, so B's episodes must not stretch the timeline.
+    const times = [...new Set([...ma.keys(), ...(solo ? [] : mb.keys())])].sort((x, y) => x - y);
     // Every line starts from 0, a minute before the first episode closes.
     const origin = times.length ? [{ ts: times[0] - 60_000, a: 0, b: 0, c: 0, aPct: 0, bPct: 0, cPct: 0 }] : [];
     return [
@@ -366,7 +367,7 @@ export function PaperContent({
         };
       }),
     ];
-  }, [statsA, statsB, stats, capital]);
+  }, [statsA, statsB, stats, capital, solo]);
   const compareDaily = useMemo(() => {
     const days = new Map<string, { day: string; a: number; b: number }>();
     for (const d of statsA.daily) days.set(d.day, { day: d.day, a: d.pnl, b: 0 });
