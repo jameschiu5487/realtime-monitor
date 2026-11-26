@@ -244,8 +244,6 @@ export function PaperContent({
     [episodes]
   );
 
-  const excluded = useMemo(() => rows.filter((r) => r.invalid), [rows]);
-
   // Strategy versions run different params and each venue is its own paper
   // account. Both modes pick two selections, A and B: combine adds them up
   // (plus their own lines), compare puts them side by side.
@@ -389,12 +387,6 @@ export function PaperContent({
       </div>
 
       {error && <p className="text-sm text-red-500">Failed to load jfm_observe: {error}</p>}
-      {excluded.length > 0 && (
-        <p className="text-xs text-amber-500">
-          Left out of every figure ({excluded.length}, data error from jfm-checkpoint):{" "}
-          {excluded.map((r) => `${strategyOf(r)} ${r.symbol} ${fmt(r.t_flat)} — ${r.invalid}`).join("; ")}.
-        </p>
-      )}
 
       <div className="flex flex-wrap items-center gap-1">
         {(["solo", "combine", "compare", "pta"] as const).map((m) => (
