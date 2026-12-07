@@ -1,5 +1,6 @@
 "use client";
 
+import { usePaperEpisodes } from "@/lib/hooks/use-paper-episodes";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
@@ -202,20 +203,18 @@ const COMBINED_COLOR = "#a78bfa";
 const rowKey = (r: { run_id: string; episode_id: string; t_flat: number }) => `${r.run_id}|${r.episode_id}|${r.t_flat}`;
 
 export function PaperContent({
-  episodes,
-  error,
   live,
   liveCapital,
   liveError,
   share,
 }: {
-  episodes: PaperEpisode[];
-  error: string | null;
   live: LiveJfmTrade[];
   liveCapital: LiveCapital[];
   liveError: string | null;
   share: ShareSchedule;
 }) {
+  // Episodes load in the browser, cached in IndexedDB; only new rows are fetched.
+  const { rows: episodes, loading, syncing, error } = usePaperEpisodes();
   const router = useRouter();
   useEffect(() => {
     const id = setInterval(() => router.refresh(), AUTO_REFRESH_MS);
@@ -388,6 +387,11 @@ export function PaperContent({
       </div>
 
       {error && <p className="text-sm text-red-500">Failed to load jfm_observe: {error}</p>}
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading episodes… (the first visit reads everything; later visits only fetch new ones)</p>
+      ) : (
+        syncing && <p className="text-xs text-muted-foreground">Fetching new episodes…</p>
+      )}
 
       <div className="flex flex-wrap items-center gap-1">
         {(["solo", "combine", "compare", "pta"] as const).map((m) => (

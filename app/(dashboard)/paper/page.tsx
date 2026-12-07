@@ -3,46 +3,10 @@ export const dynamic = "force-dynamic";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { loadShareSchedule } from "@/lib/share";
-import { PaperContent, type PaperEpisode } from "@/components/paper/paper-content";
+import { PaperContent } from "@/components/paper/paper-content";
 import type { LiveCapital, LiveJfmTrade } from "@/components/paper/paper-vs-live";
 
 const PAGE_SIZE = 1000;
-
-/**
- * jfm_observe: jump-fade observe mode's finished episodes (simulated fills),
- * one row per episode, keyed (run_id, episode_id, t_flat). Written by
- * jfm-checkpoint; needs the authenticated read policy in
- * supabase/manual/2026-10-21-jfm-observe-read-policy.sql or reads come back empty.
- */
-async function loadEpisodes(supabase: SupabaseClient) {
-  const rows: PaperEpisode[] = [];
-  let error: string | null = null;
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error: e } = await supabase
-      .from("jfm_observe")
-      .select(
-        "run_id, strategy, episode_id, venue, symbol, side, t_sig, e, qty_filled, qty_kept, fill_minute, exit_reason, exit_vwap, t_flat, dup, roundtrip, straggler, flat_reason, price_pnl, commission_fee, total_pnl, size_frac:params->>size_frac"
-      )
-      // The full key (run_id, episode_id, t_flat): ordering by t_flat +
-      // episode_id alone ties whenever two strategies or runs record the same
-      // episode (3,439 such pairs on 2026-12-07), and OFFSET paging over ties
-      // silently drops or repeats rows at page boundaries (a 12-05 LYNUSDT
-      // episode went missing).
-      .order("t_flat", { ascending: true })
-      .order("episode_id", { ascending: true })
-      .order("run_id", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
-    if (e) {
-      console.error("[paper] jfm_observe:", e);
-      error = e.message;
-      break;
-    }
-    const batch = (data ?? []) as PaperEpisode[];
-    rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
-  }
-  return { rows, error };
-}
 
 /** The parent whose live books the paper episodes are compared against (PTA mode). */
 const LIVE_PARENT_NAME = "Lagrange";
@@ -107,11 +71,12 @@ export default async function PaperPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const [{ rows, error }, live, share] = await Promise.all([
-    loadEpisodes(supabase),
+  // jfm_observe is read in the browser (usePaperEpisodes, cached), so the page
+  // doesn't wait for it; only the live trades and the share load here.
+  const [live, share] = await Promise.all([
     loadLiveTrades(supabase),
     // Live amounts are the viewer's share (lib/share.ts); paper is not an account anyone owns.
     loadShareSchedule(supabase, user?.id),
   ]);
-  return <PaperContent episodes={rows} error={error} live={live.trades} liveCapital={live.capital} liveError={live.error} share={share} />;
+  return <PaperContent live={live.trades} liveCapital={live.capital} liveError={live.error} share={share} />;
 }
