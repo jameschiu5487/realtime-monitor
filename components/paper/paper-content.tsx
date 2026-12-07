@@ -432,7 +432,7 @@ export function PaperContent({
                 <span className="w-14 text-xs text-muted-foreground">Run</span>
                 {liveRuns.map((r) => (
                   <Button key={r.runId} size="sm" variant={liveRun.includes(r.runId) ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => toggleLiveRun(r.runId)}>
-                    {fmt(r.fromMs)} – {r.toMs == null ? "now" : fmt(r.toMs)} · {r.capital.toLocaleString("en-US")} U · {r.trades}
+                    {fmt(r.fromMs)} – {r.toMs == null ? "now" : fmt(r.toMs)} · {Math.round(r.capital).toLocaleString("en-US")} U · {r.trades}
                   </Button>
                 ))}
                 <Button

@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { runStartEquity } from "@/lib/run-start-equity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { loadShareSchedule } from "@/lib/share";
@@ -32,7 +33,10 @@ async function loadLiveTrades(supabase: SupabaseClient) {
     console.error("[paper] live runs:", runsError);
     return { trades: [] as LiveJfmTrade[], capital: [] as LiveCapital[], error: runsError.message };
   }
-  // Each run's span and capital (start_time can be null while the engine creates it).
+  // Each run's span and capital (start_time can be null while the engine
+  // creates it). Capital is the run's actual equity at start
+  // (lib/run-start-equity.ts), else the configured initial_capital.
+  const startEquity = await runStartEquity(supabase, (runs ?? []).map((r) => r.run_id));
   const capital: LiveCapital[] = (runs ?? [])
     .filter((r) => r.start_time)
     .map((r) => ({
@@ -40,7 +44,7 @@ async function loadLiveTrades(supabase: SupabaseClient) {
       strategy: nameOf.get(r.strategy_id) ?? "Unknown",
       fromMs: Date.parse(r.start_time as string),
       toMs: r.end_time ? Date.parse(r.end_time) : null,
-      capital: Number(r.initial_capital) || 0,
+      capital: startEquity.get(r.run_id) ?? (Number(r.initial_capital) || 0),
     }))
     .sort((a, b) => a.fromMs - b.fromMs);
   const runIds = (runs ?? []).map((r) => r.run_id);
