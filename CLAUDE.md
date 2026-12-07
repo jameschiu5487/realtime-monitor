@@ -116,6 +116,8 @@ Auth：email/password，根目錄 `proxy.ts` 保護路由（Next 16 把 middlewa
   `page.tsx` 的 `isOverviewLiveMode`、`overview-content.tsx` 的 `runToModeMap` 與 `isLiveMode`（錢包佔用標籤）。
   **`start_time` 實際可能是 null**（引擎會先建 run 再補時間），產生型別卻標 `string`；
   直接 `.slice()` / `new Date()` 會讓整頁 SSR 崩成 error boundary。
+  **`initial_capital` 是引擎設定的規模，不是帳戶裡真的錢**（Super_Newtonz 每個 run 都設 20,000，實際開跑時 19,145～20,291）。
+  算報酬 % 的分母用 run 開始時的實際權益（`lib/run-start-equity.ts`，/model 與 /paper PTA 已改），沒有權益列才退回 initial_capital。
 - **trades**: trade_id (PK), run_id (FK), ts, symbol, exchange, action, side ('buy'|'sell'),
   quantity_nominal, quantity_actual, price, fee_amount_usdt, fee_rate_bps,
   funding_rate, interval_hours, status, exit_type, exec_slippage_bps。
