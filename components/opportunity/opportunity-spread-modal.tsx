@@ -10,6 +10,7 @@ import {
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
+  Brush,
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -359,11 +360,21 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
     };
   }, [symbol, exchangeA, exchangeB]);
 
-  const chartData = useMemo(() => {
+  const allChartData = useMemo(() => {
     if (data.length <= 2000) return data;
     const step = Math.ceil(data.length / 2000);
     return data.filter((_, i) => i % step === 0);
   }, [data]);
+  // Zoom: the brush under the price chart picks an index window, kept with the
+  // data length it was picked on so new data (another range) resets it. Both
+  // charts and their Y ranges follow the window. The brush is draggable by
+  // touch, which pinch-zoom inside the dialog is not.
+  const [zoom, setZoom] = useState<{ len: number; start: number; end: number } | null>(null);
+  const window_ = zoom && zoom.len === allChartData.length ? zoom : null;
+  const chartData = useMemo(
+    () => (window_ ? allChartData.slice(window_.start, window_.end + 1) : allChartData),
+    [allChartData, window_]
+  );
 
   const spreadYDomain = useMemo(() => {
     if (chartData.length === 0) return [-10, 10];
@@ -529,11 +540,11 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
   }
 
   return (
-    <div className="flex flex-col h-full gap-4">
+    <div className="flex flex-col gap-3 sm:h-full sm:gap-4">
       {/* Header with current values */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Badge variant="outline" className="text-lg px-3 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <Badge variant="outline" className="text-base px-2 py-0.5 sm:text-lg sm:px-3 sm:py-1">
             {symbol}
           </Badge>
           <div className="flex items-center gap-1">
@@ -549,7 +560,7 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
               </Button>
             ))}
           </div>
-          <div className="flex items-center gap-3 ml-4 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs sm:ml-4">
             <div className="flex items-center gap-1">
               <div className="w-3 h-0.5 bg-blue-500"></div>
               <span className="text-muted-foreground">Spread</span>
@@ -568,7 +579,7 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-4 text-sm">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {currentPrices && (
             <>
               <div>
@@ -591,13 +602,13 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
       </div>
 
       {/* Spread Chart */}
-      <div className="flex-1 min-h-0">
+      <div className="h-[300px] shrink-0 sm:h-auto sm:flex-1 sm:min-h-0">
         <div className="text-sm text-muted-foreground mb-1">
           Spread ({exchangeB} - {exchangeA})
         </div>
         <div className="h-[calc(100%-20px)]">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ left: 50, right: 20, top: 10, bottom: 10 }}>
+            <LineChart data={chartData} margin={{ left: 0, right: 8, top: 10, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey="time"
@@ -639,8 +650,8 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
       </div>
 
       {/* Price Chart */}
-      <div className="flex-1 min-h-0">
-        <div className="flex items-center gap-3 text-sm mb-1">
+      <div className="h-[340px] shrink-0 sm:h-auto sm:flex-1 sm:min-h-0">
+        <div className="flex flex-wrap items-center gap-x-3 text-sm mb-1">
           <span className="text-muted-foreground">Price</span>
           <div className="flex items-center gap-2 text-xs">
             <div className="flex items-center gap-1">
@@ -663,7 +674,7 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
         </div>
         <div className="h-[calc(100%-20px)]">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ left: 50, right: 20, top: 10, bottom: 10 }}>
+            <LineChart data={chartData} margin={{ left: 0, right: 8, top: 10, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey="time"
@@ -704,6 +715,40 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
               {/* Exchange prices */}
               <Line type="monotone" dataKey="exchangeAPrice" name={exchangeA} stroke={colorA} strokeWidth={1.5} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="exchangeBPrice" name={exchangeB} stroke={colorB} strokeWidth={1.5} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Zoom: drag the handles (works by touch) to narrow both charts */}
+      <div className="h-[44px] shrink-0">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Drag the handles to zoom both charts</span>
+          {window_ && (
+            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setZoom(null)}>
+              Reset
+            </Button>
+          )}
+        </div>
+        <div className="h-[28px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={allChartData} margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
+              <Line type="monotone" dataKey="spread" stroke="#3b82f6" strokeWidth={1} dot={false} isAnimationActive={false} />
+              <Brush
+                dataKey="time"
+                height={26}
+                travellerWidth={14}
+                stroke="#3b82f6"
+                fill="transparent"
+                startIndex={window_?.start ?? 0}
+                endIndex={window_?.end ?? Math.max(allChartData.length - 1, 0)}
+                tickFormatter={() => ""}
+                onChange={(r) => {
+                  const start = r.startIndex ?? 0;
+                  const end = r.endIndex ?? allChartData.length - 1;
+                  setZoom(start === 0 && end === allChartData.length - 1 ? null : { len: allChartData.length, start, end });
+                }}
+              />
             </LineChart>
           </ResponsiveContainer>
         </div>

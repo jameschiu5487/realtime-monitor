@@ -202,7 +202,7 @@ export function OpportunityContent() {
           </div>
 
           {/* Screen: leave a field blank to skip that criterion entirely. */}
-          <div className="flex items-center gap-2 border-l pl-4">
+          <div className="flex flex-wrap items-center gap-2 sm:border-l sm:pl-4">
             <span className="text-sm text-muted-foreground whitespace-nowrap">Screen:</span>
             <Label htmlFor="max-basis-input" className="text-sm text-muted-foreground whitespace-nowrap">
               |Basis| ≤
@@ -283,12 +283,13 @@ export function OpportunityContent() {
 
       {/* Spread Chart Modal */}
       <Dialog open={selectedSymbol !== null} onOpenChange={(open) => !open && setSelectedSymbol(null)}>
-        <DialogContent className="!max-w-[95vw] w-[95vw] max-h-[90vh]">
+        {/* Full screen on phones, scrolling; a 95vw panel from sm up. */}
+        <DialogContent className="!max-w-[100vw] h-[100dvh] max-h-[100dvh] w-[100vw] overflow-y-auto rounded-none p-3 sm:!max-w-[95vw] sm:h-auto sm:max-h-[90vh] sm:w-[95vw] sm:rounded-lg sm:p-6">
           <DialogHeader>
             <DialogTitle>{selectedSymbol} - {selectedExchangeA} vs {selectedExchangeB}</DialogTitle>
             <DialogDescription className="sr-only">Spread and price chart comparison</DialogDescription>
           </DialogHeader>
-          <div className="h-[75vh]">
+          <div className="sm:h-[75vh]">
             <OpportunitySpreadModal symbol={selectedSymbol} exchangeA={selectedExchangeA} exchangeB={selectedExchangeB} />
           </div>
         </DialogContent>
