@@ -225,7 +225,7 @@ export function OpportunityTable({
 
   return (
     <Card>
-      <CardHeader className="pb-3">
+      <CardHeader className="px-3 pb-3 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle>Opportunities ({sortedOpportunities.length})</CardTitle>
           <div className="flex gap-2">
@@ -255,9 +255,10 @@ export function OpportunityTable({
           </div>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-2 sm:px-6">
+        {/* One line per cell: on phones the table scrolls sideways instead of wrapping every value */}
         <div className="overflow-x-auto">
-          <Table>
+          <Table className="[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
             <TableHeader>
               <TableRow>
                 <SortableHeader label="" sortKeyVal="screen" />

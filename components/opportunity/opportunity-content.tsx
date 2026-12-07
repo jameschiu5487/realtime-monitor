@@ -130,7 +130,7 @@ export function OpportunityContent() {
   }, [stats, filteredOpportunities]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Error Alert */}
       {error && (
         <Alert variant="destructive">
@@ -140,27 +140,20 @@ export function OpportunityContent() {
       )}
 
       {/* Stats Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1">
-          <OpportunityStatsHeader
-            stats={filteredStats}
-            connected={connected}
-            lastUpdate={lastUpdate}
-            selectedExchanges={selectedExchanges}
-            onExchangeToggle={handleExchangeToggle}
-          />
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={refresh}
-          disabled={isLoading}
-          className="shrink-0"
-        >
-          <RefreshCw className={cn("h-4 w-4 mr-2", isLoading && "animate-spin")} />
-          Refresh
-        </Button>
-      </div>
+      {/* Refresh sits in the title row, so the stats get the full width on phones */}
+      <OpportunityStatsHeader
+        stats={filteredStats}
+        connected={connected}
+        lastUpdate={lastUpdate}
+        selectedExchanges={selectedExchanges}
+        onExchangeToggle={handleExchangeToggle}
+        action={
+          <Button variant="outline" size="sm" onClick={refresh} disabled={isLoading}>
+            <RefreshCw className={cn("h-4 w-4 sm:mr-2", isLoading && "animate-spin")} />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
+        }
+      />
 
       {/* Whatever currently clears the screen, pulled up out of the table */}
       <TradeableBlock
@@ -195,7 +188,7 @@ export function OpportunityContent() {
               type="number"
               value={costBpsInput}
               onChange={(e) => setCostBpsInput(e.target.value)}
-              className="w-20 h-8"
+              className="h-8 w-16 sm:w-20"
               step="1"
               min="0"
             />
@@ -212,7 +205,7 @@ export function OpportunityContent() {
               type="number"
               value={maxBasisInput}
               onChange={(e) => setMaxBasisInput(e.target.value)}
-              className="w-20 h-8"
+              className="h-8 w-16 sm:w-20"
               placeholder="bps"
               step="1"
               min="0"
@@ -225,7 +218,7 @@ export function OpportunityContent() {
               type="number"
               value={minVolumeMInput}
               onChange={(e) => setMinVolumeMInput(e.target.value)}
-              className="w-20 h-8"
+              className="h-8 w-16 sm:w-20"
               placeholder="$M"
               step="1"
               min="0"
@@ -238,7 +231,7 @@ export function OpportunityContent() {
               type="number"
               value={minSpreadInput}
               onChange={(e) => setMinSpreadInput(e.target.value)}
-              className="w-20 h-8"
+              className="h-8 w-16 sm:w-20"
               placeholder="bps"
               step="1"
               min="0"

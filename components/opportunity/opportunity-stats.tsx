@@ -23,7 +23,8 @@ export function OpportunityStatsHeader({
   lastUpdate,
   selectedExchanges,
   onExchangeToggle,
-}: OpportunityStatsProps) {
+  action,
+}: OpportunityStatsProps & { action?: React.ReactNode }) {
   const formatNumber = (num: number | null | undefined, decimals = 2) => {
     if (num === null || num === undefined) return '-';
     return num.toFixed(decimals);
@@ -32,9 +33,9 @@ export function OpportunityStatsHeader({
   return (
     <div className="space-y-4">
       {/* Header Row */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">Funding Rate Monitor</h1>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Funding Rate Monitor</h1>
           <div className={cn(
             "flex items-center gap-2 text-sm",
             connected ? "text-green-500" : "text-red-500"
@@ -46,11 +47,12 @@ export function OpportunityStatsHeader({
             {connected ? "Connected" : "Disconnected"}
           </div>
           {lastUpdate && (
-            <span className="text-sm text-muted-foreground">
+            <span className="text-xs text-muted-foreground sm:text-sm">
               Last update: {formatTime(lastUpdate)}
             </span>
           )}
         </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
 
       {/* Exchange Filter */}
@@ -101,8 +103,8 @@ export function OpportunityStatsHeader({
 
       {/* Best Opportunity */}
       {stats?.best_opportunity && (
-        <Card className="bg-muted/50">
-          <CardContent className="py-3">
+        <Card className="bg-muted/50 py-0">
+          <CardContent className="px-3 py-3 text-sm sm:px-6">
             <span className="text-sm text-muted-foreground">Best Opportunity: </span>
             <span className="font-medium">
               {stats.best_opportunity.symbol}
@@ -139,10 +141,10 @@ function StatCard({ label, value, variant }: StatCardProps) {
   };
 
   return (
-    <Card className={cn("border", variantClasses[variant])}>
+    <Card className={cn("gap-0 border py-0", variantClasses[variant])}>
       <CardContent className="p-3">
         <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={cn("text-2xl font-bold", variantClasses[variant].split(' ')[0])}>
+        <div className={cn("text-xl font-bold sm:text-2xl", variantClasses[variant].split(' ')[0])}>
           {value}
         </div>
       </CardContent>
