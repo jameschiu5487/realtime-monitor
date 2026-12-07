@@ -649,6 +649,40 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
         </div>
       </div>
 
+      {/* Zoom, between the charts: at the bottom of a phone screen a drag lands on the sheet edge and swipes the dialog away */}
+      <div className="h-[44px] shrink-0">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Drag the handles to zoom both charts</span>
+          {window_ && (
+            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setZoom(null)}>
+              Reset
+            </Button>
+          )}
+        </div>
+        <div className="h-[28px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={allChartData} margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
+              <Line type="monotone" dataKey="spread" stroke="#3b82f6" strokeWidth={1} dot={false} isAnimationActive={false} />
+              <Brush
+                dataKey="time"
+                height={26}
+                travellerWidth={14}
+                stroke="#3b82f6"
+                fill="transparent"
+                startIndex={window_?.start ?? 0}
+                endIndex={window_?.end ?? Math.max(allChartData.length - 1, 0)}
+                tickFormatter={() => ""}
+                onChange={(r) => {
+                  const start = r.startIndex ?? 0;
+                  const end = r.endIndex ?? allChartData.length - 1;
+                  setZoom(start === 0 && end === allChartData.length - 1 ? null : { len: allChartData.length, start, end });
+                }}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
       {/* Price Chart */}
       <div className="h-[340px] shrink-0 sm:h-auto sm:flex-1 sm:min-h-0">
         <div className="flex flex-wrap items-center gap-x-3 text-sm mb-1">
@@ -715,40 +749,6 @@ export function OpportunitySpreadModal({ symbol, exchangeA, exchangeB }: Opportu
               {/* Exchange prices */}
               <Line type="monotone" dataKey="exchangeAPrice" name={exchangeA} stroke={colorA} strokeWidth={1.5} dot={false} isAnimationActive={false} />
               <Line type="monotone" dataKey="exchangeBPrice" name={exchangeB} stroke={colorB} strokeWidth={1.5} dot={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Zoom: drag the handles (works by touch) to narrow both charts */}
-      <div className="h-[44px] shrink-0">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>Drag the handles to zoom both charts</span>
-          {window_ && (
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setZoom(null)}>
-              Reset
-            </Button>
-          )}
-        </div>
-        <div className="h-[28px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={allChartData} margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
-              <Line type="monotone" dataKey="spread" stroke="#3b82f6" strokeWidth={1} dot={false} isAnimationActive={false} />
-              <Brush
-                dataKey="time"
-                height={26}
-                travellerWidth={14}
-                stroke="#3b82f6"
-                fill="transparent"
-                startIndex={window_?.start ?? 0}
-                endIndex={window_?.end ?? Math.max(allChartData.length - 1, 0)}
-                tickFormatter={() => ""}
-                onChange={(r) => {
-                  const start = r.startIndex ?? 0;
-                  const end = r.endIndex ?? allChartData.length - 1;
-                  setZoom(start === 0 && end === allChartData.length - 1 ? null : { len: allChartData.length, start, end });
-                }}
-              />
             </LineChart>
           </ResponsiveContainer>
         </div>
