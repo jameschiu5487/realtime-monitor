@@ -128,22 +128,25 @@ export type LiveWindows = Record<string, [number, number][]>;
 async function loadLive(
   supabase: SupabaseClient,
   sinceMs: number
-): Promise<{ trades: LiveTrade[]; windows: LiveWindows; error: string | null }> {
+): Promise<{ trades: LiveTrade[]; windows: LiveWindows; runCapital: Record<string, number>; error: string | null }> {
   const { data: runs, error: runsError } = await supabase
     .from("strategy_runs")
-    .select("run_id, strategy_id, start_time, end_time")
+    .select("run_id, strategy_id, start_time, end_time, initial_capital")
     .in("strategy_id", LIVE_STRATEGIES.map((s) => s.id))
     .eq("mode", "realtime");
   if (runsError) {
     console.error("[model] live runs:", runsError);
-    return { trades: [], windows: {}, error: runsError.message };
+    return { trades: [], windows: {}, runCapital: {}, error: runsError.message };
   }
   const nameOf = new Map<string, string>(LIVE_STRATEGIES.map((s) => [s.id, s.name]));
   const modelSinceOf = new Map(LIVE_STRATEGIES.map((s) => [s.name, s.modelSince ?? 0]));
   const strategyOfRun = new Map<string, string>();
   const windows: LiveWindows = {};
+  // Each run's capital, for return % of the account.
+  const runCapital: Record<string, number> = {};
   const now = Date.now();
   for (const r of runs ?? []) {
+    runCapital[r.run_id] = Number(r.initial_capital) || 0;
     const name = nameOf.get(r.strategy_id) ?? "Unknown";
     strategyOfRun.set(r.run_id, name);
     // start_time can be null while the engine is still creating the run.
@@ -155,7 +158,7 @@ async function loadLive(
     (windows[name] ??= []).push([start, end]);
   }
   const runIds = [...strategyOfRun.keys()];
-  if (runIds.length === 0) return { trades: [], windows, error: null };
+  if (runIds.length === 0) return { trades: [], windows, runCapital, error: null };
 
   const since = new Date(sinceMs - 24 * 60 * 60 * 1000).toISOString();
   const [legs, fills] = await Promise.all([
@@ -184,6 +187,7 @@ async function loadLive(
   return {
     trades: attachSlippage(pairLegs(legs.rows, strategyOfRun), fills.rows),
     windows,
+    runCapital,
     error: legs.error ?? fills.error,
   };
 }
@@ -209,6 +213,7 @@ export default async function ModelPage({
       error={error ?? live.error}
       liveTrades={live.trades}
       liveWindows={live.windows}
+      liveRunCapital={live.runCapital}
     />
   );
 }

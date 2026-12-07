@@ -50,6 +50,8 @@ interface ModelMonitorContentProps {
   liveTrades: LiveTrade[];
   /** When each live strategy was running. */
   liveWindows: Record<string, [number, number][]>;
+  /** Live run_id → initial capital, for return %. */
+  liveRunCapital: Record<string, number>;
 }
 
 const fmtTs = (ms: number) =>
@@ -67,7 +69,7 @@ const bp = (v: number | null | undefined, digits = 2) =>
 const signClass = (v: number | null | undefined) =>
   v == null ? "text-muted-foreground" : v > 0 ? "text-emerald-500" : v < 0 ? "text-red-500" : "";
 
-export function ModelMonitorContent({ packed, days, windows, error, liveTrades, liveWindows }: ModelMonitorContentProps) {
+export function ModelMonitorContent({ packed, days, windows, error, liveTrades, liveWindows, liveRunCapital }: ModelMonitorContentProps) {
   const router = useRouter();
   const allRows = useMemo(() => unpackRows(packed), [packed]);
 
@@ -302,6 +304,7 @@ export function ModelMonitorContent({ packed, days, windows, error, liveTrades, 
           <LiveReconciliation
             liveTrades={liveTrades}
             liveWindows={liveWindows}
+            runCapital={liveRunCapital}
             allRows={allRows}
             modelRows={scoredRows}
             settings={evalSettings}

@@ -57,12 +57,14 @@ const isScored = (t: MatchedTrade): t is Scored =>
 export function LiveReconciliation({
   liveTrades,
   liveWindows,
+  runCapital,
   allRows,
   modelRows,
   settings,
 }: {
   liveTrades: LiveTrade[];
   liveWindows: Record<string, [number, number][]>;
+  runCapital: Record<string, number>;
   /** Every model and source, for event-level facts (y, settled funding), which don't depend on the model. */
   allRows: ModelRow[];
   /** The page's model under the page's filters, for the rule check. */
@@ -196,9 +198,17 @@ export function LiveReconciliation({
   // Cumulative live vs shadow over the same scored trades, settlement order.
   // Shadow at the exchange fee only, as in the tables, so the gap between a
   // strategy's two lines is the cumulative slippage + funding + fee gap.
-  const [curveUnit, setCurveUnit] = useState<"bp" | "usd">("bp");
+  // Return %: both lines sized by the live position (its notional) over the
+  // live run's capital, so the shadow reads as "this trade, at live's size,
+  // on live's account". USD is the same without the capital; bp is unweighted.
+  const [curveUnit, setCurveUnit] = useState<"pct" | "bp" | "usd">("pct");
   const curves = useMemo(() => {
-    const scale = (t: Scored) => (curveUnit === "usd" ? t.grossUsd / 1e4 : 1);
+    const scale = (t: Scored) => {
+      if (curveUnit === "bp") return 1;
+      if (curveUnit === "usd") return t.grossUsd / 1e4;
+      const cap = runCapital[t.runId];
+      return cap > 0 ? (t.grossUsd / 1e4 / cap) * 100 : 0;
+    };
     const series: CurveSeries[] = [];
     const diffs: CurveSeries[] = [];
     const ts = new Set<number>();
@@ -232,7 +242,7 @@ export function LiveReconciliation({
       );
     }
     return { series, diffs, timeline: [...ts].sort((a, b) => a - b) };
-  }, [matched, fee, curveUnit, shown]);
+  }, [matched, fee, curveUnit, shown, runCapital]);
 
   const detail = useMemo(() => matched.filter((t) => strategy === "all" || t.strategy === strategy), [matched, strategy]);
 
@@ -308,12 +318,12 @@ export function LiveReconciliation({
       <Section
         n={++n}
         title="Equity curve: live vs shadow"
-        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. bp adds each trade's bp; USD weights by its notional.`}
+        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. Return %: each trade at live's position size over the live run's capital (shadow too); bp adds each trade's bp; USD weights by its notional.`}
       >
         <div className="flex gap-1">
-          {(["bp", "usd"] as const).map((u) => (
+          {(["pct", "bp", "usd"] as const).map((u) => (
             <Button key={u} size="sm" variant={u === curveUnit ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => setCurveUnit(u)}>
-              {u === "bp" ? "bp" : "USD"}
+              {u === "pct" ? "Return %" : u === "bp" ? "bp" : "USD"}
             </Button>
           ))}
         </div>
