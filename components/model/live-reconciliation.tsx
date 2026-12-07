@@ -54,6 +54,8 @@ type Scored = MatchedTrade & { event: ShadowEvent & { y: number; settledFunding:
 const isScored = (t: MatchedTrade): t is Scored =>
   t.settlementsCrossed <= 1 && t.event?.y != null && t.event.settledFunding != null;
 
+const pctTick = (v: number) => `${v.toFixed(2)}%`;
+
 export function LiveReconciliation({
   liveTrades,
   liveWindows,
@@ -327,9 +329,9 @@ export function LiveReconciliation({
             </Button>
           ))}
         </div>
-        <CurveChart series={curves.series} timeline={curves.timeline} />
+        <CurveChart series={curves.series} timeline={curves.timeline} yFormat={curveUnit === "pct" ? pctTick : undefined} />
         <div className="text-xs font-medium">Cumulative diff (live − shadow), with the execution slippage part dashed</div>
-        <CurveChart series={curves.diffs} timeline={curves.timeline} height={160} />
+        <CurveChart series={curves.diffs} timeline={curves.timeline} height={160} yFormat={curveUnit === "pct" ? pctTick : undefined} />
       </Section>
 
       <Section

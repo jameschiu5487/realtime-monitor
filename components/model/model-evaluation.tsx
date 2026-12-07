@@ -483,10 +483,13 @@ export function CurveChart({
   series,
   timeline,
   height = 240,
+  yFormat,
 }: {
   series: CurveSeries[];
   timeline: number[];
   height?: number;
+  /** Y-axis tick label, e.g. a % suffix. */
+  yFormat?: (v: number) => string;
 }) {
   // A point at every settlement in scope. A settlement with no trade carries
   // the previous cumulative value forward (0 before the first trade), so a
@@ -544,7 +547,7 @@ export function CurveChart({
       <LineChart data={data} margin={{ left: 4, right: 4, top: 8 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="ts" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={fmtTs} tickLine={false} axisLine={false} minTickGap={40} className="text-xs" />
-        <YAxis tickLine={false} axisLine={false} width={40} className="text-xs" />
+        <YAxis tickLine={false} axisLine={false} width={yFormat ? 48 : 40} className="text-xs" tickFormatter={yFormat} />
         <ReferenceLine y={0} stroke="currentColor" opacity={0.3} />
         <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmtTs(Number(p?.[0]?.payload?.ts))} />} />
         <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
