@@ -23,8 +23,14 @@ async function loadEpisodes(supabase: SupabaseClient) {
       .select(
         "run_id, strategy, episode_id, venue, symbol, side, t_sig, e, qty_filled, qty_kept, fill_minute, exit_reason, exit_vwap, t_flat, dup, roundtrip, straggler, flat_reason, price_pnl, commission_fee, total_pnl, size_frac:params->>size_frac"
       )
+      // The full key (run_id, episode_id, t_flat): ordering by t_flat +
+      // episode_id alone ties whenever two strategies or runs record the same
+      // episode (3,439 such pairs on 2026-12-07), and OFFSET paging over ties
+      // silently drops or repeats rows at page boundaries (a 12-05 LYNUSDT
+      // episode went missing).
       .order("t_flat", { ascending: true })
       .order("episode_id", { ascending: true })
+      .order("run_id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
     if (e) {
       console.error("[paper] jfm_observe:", e);
@@ -82,6 +88,8 @@ async function loadLiveTrades(supabase: SupabaseClient) {
       .select("combined_trade_id, run_id, symbol, exchange, side, quantity, entry_price, exit_price, entry_time, exit_time, ts, exit_type, price_pnl, commission_fee, funding_fee_realized, total_pnl")
       .in("run_id", runIds)
       .order("ts", { ascending: true })
+      // Unique tiebreak: positions closing in the same instant tie on ts.
+      .order("combined_trade_id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
     if (error) {
       console.error("[paper] live combined_trades:", error);
