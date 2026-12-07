@@ -83,6 +83,10 @@ npx shadcn@latest add <component>   # UI 元件加到 @/components/ui
 Auth：email/password，根目錄 `proxy.ts` 保護路由（Next 16 把 middleware 改成這個
 檔名），session 存 cookies。
 
+**分頁讀取（`.range()`）的 `order` 必須是唯一鍵**：只按 `ts` 排序時，同一時刻的多列（多個 run、多個策略記同一個 episode）
+順序不固定，OFFSET 分頁會在頁界**靜默漏列或重複**（`/paper` 曾少掉 12-05 LYNUSDT）。最後補上主鍵當 tiebreak，例如
+`.order("ts").order("combined_trade_id")`。
+
 核心表（欄位細節不確定時用 `list_tables` 查，別猜）：
 
 - **strategies**: strategy_id (PK), user_id, name, version, description, parent_strategy_id
