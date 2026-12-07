@@ -249,7 +249,7 @@ export function PaperVsLive({
     () => parseLive(liveRaw, share).filter((l) => liveRun.includes(l.runId)),
     [liveRaw, share, liveRun]
   );
-  const [unit, setUnit] = useState<"bp" | "usd">("bp");
+  const [unit, setUnit] = useState<"pct" | "bp" | "usd">("pct");
   // Paper PnL on the live account's capital at the signal, at the viewer's share.
   const paperUsd = useCallback(
     (p: PtaPaperRow) => {
@@ -294,30 +294,48 @@ export function PaperVsLive({
 
     // Cumulative lines, by close time. Live and paper over all their trades;
     // the diff over matched trades only.
+    // Return on each strategy's own account, in %: a live trade's PnL (unscaled)
+    // over the live run's capital then, a paper episode's over its paper
+    // account; summed, like an equity curve that doesn't compound.
+    const livePct = (l: LiveRow) => {
+      const cap = capitalAt(liveCapital, l.entryMs);
+      return cap ? (((l.bp ?? 0) * l.notional) / 1e4 / cap) * 100 : 0;
+    };
+    const paperPct = (p: PtaPaperRow) => {
+      const cap = paperCapitals.get(p.strategy ?? "unknown");
+      return cap ? (p.total_pnl / cap) * 100 : 0;
+    };
     const events = [
-      ...live.map((l) => ({ ts: l.exitMs, live: { usd: l.pnl, bp: l.bp ?? 0 }, paper: null, diff: null })),
-      ...pap.map((p) => ({ ts: p.t_flat, live: null, paper: { usd: paperUsd(p), bp: paperBp(p) ?? 0 }, diff: null })),
+      ...live.map((l) => ({ ts: l.exitMs, live: { usd: l.pnl, bp: l.bp ?? 0, pct: livePct(l) }, paper: null, diff: null })),
+      ...pap.map((p) => ({ ts: p.t_flat, live: null, paper: { usd: paperUsd(p), bp: paperBp(p) ?? 0, pct: paperPct(p) }, diff: null })),
       ...both.map((x) => ({
         ts: Math.max(x.live!.exitMs, x.paper!.t_flat),
         live: null,
         paper: null,
-        diff: { usd: x.live!.pnl - paperUsd(x.paper!), bp: (x.live!.bp ?? 0) - (paperBp(x.paper!) ?? 0) },
+        diff: {
+          usd: x.live!.pnl - paperUsd(x.paper!),
+          bp: (x.live!.bp ?? 0) - (paperBp(x.paper!) ?? 0),
+          pct: livePct(x.live!) - paperPct(x.paper!),
+        },
       })),
     ].sort((a, b) => a.ts - b.ts);
-    const acc = { liveUsd: 0, liveBp: 0, paperUsd: 0, paperBp: 0, diffUsd: 0, diffBp: 0 };
+    const acc = { liveUsd: 0, liveBp: 0, livePct: 0, paperUsd: 0, paperBp: 0, paperPct: 0, diffUsd: 0, diffBp: 0, diffPct: 0 };
     const curve: ({ ts: number } & typeof acc)[] = events.length ? [{ ts: events[0].ts - 60_000, ...acc }] : [];
     for (const e of events) {
       if (e.live) {
         acc.liveUsd += e.live.usd;
         acc.liveBp += e.live.bp;
+        acc.livePct += e.live.pct;
       }
       if (e.paper) {
         acc.paperUsd += e.paper.usd;
         acc.paperBp += e.paper.bp;
+        acc.paperPct += e.paper.pct;
       }
       if (e.diff) {
         acc.diffUsd += e.diff.usd;
         acc.diffBp += e.diff.bp;
+        acc.diffPct += e.diff.pct;
       }
       curve.push({ ts: e.ts, ...acc });
     }
@@ -331,7 +349,7 @@ export function PaperVsLive({
       counts: { both: both.length, liveOnly: live.length - both.length, paperOnly: pap.length - both.length },
       venues: [...venues].join(", "),
     };
-  }, [liveAll, paper, paperUsd, liveCapital, liveRun]);
+  }, [liveAll, paper, paperUsd, liveCapital, liveRun, paperCapitals]);
 
   if (liveAll.length === 0) {
     return <p className="py-6 text-center text-sm text-muted-foreground">No live trades in this run (or no access to the strategy).</p>;
@@ -340,7 +358,8 @@ export function PaperVsLive({
     return <p className="py-6 text-center text-sm text-muted-foreground">The paper selection has no episodes on the live venue(s).</p>;
   }
 
-  const k = unit === "bp" ? "Bp" : "Usd";
+  const k = unit === "pct" ? "Pct" : unit === "bp" ? "Bp" : "Usd";
+  const yTick = (v: number) => (unit === "pct" ? `${v.toFixed(2)}%` : `${v}`);
   return (
     <div className="space-y-4 sm:space-y-6">
       <Card>
@@ -393,14 +412,16 @@ export function PaperVsLive({
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Cumulative PnL</CardTitle>
           <CardDescription className="text-xs">
-            Live and paper over all their trades in the window, by close time. Below: live − paper over matched trades only.
+            Live and paper over all their trades in the window, by close time. Return %: each strategy&apos;s PnL over its own
+            account (live: the run&apos;s capital; paper: its paper account), so the two are comparable whatever their size. Below:
+            live − paper over matched trades only.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 px-2 sm:px-6">
           <div className="flex gap-1">
-            {(["bp", "usd"] as const).map((u) => (
+            {(["pct", "bp", "usd"] as const).map((u) => (
               <Button key={u} size="sm" variant={u === unit ? "default" : "outline"} className="h-7 px-2 text-xs" onClick={() => setUnit(u)}>
-                {u === "bp" ? "Σ bp" : "USDT"}
+                {u === "pct" ? "Return %" : u === "bp" ? "Σ bp" : "USDT"}
               </Button>
             ))}
           </div>
@@ -411,7 +432,7 @@ export function PaperVsLive({
             <LineChart data={view.curve} margin={{ left: 4, right: 4, top: 8 }} syncId="pta">
               <CartesianGrid vertical={false} />
               <XAxis dataKey="ts" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={fmt} tickLine={false} axisLine={false} minTickGap={40} className="text-xs" />
-              <YAxis tickLine={false} axisLine={false} width={48} className="text-xs" />
+              <YAxis tickLine={false} axisLine={false} width={52} className="text-xs" tickFormatter={yTick} />
               <ReferenceLine y={0} stroke="currentColor" opacity={0.3} />
               <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmt(Number(p?.[0]?.payload?.ts))} />} />
               <ChartLegend content={<ChartLegendContent />} />
@@ -423,7 +444,7 @@ export function PaperVsLive({
             <LineChart data={view.curve} margin={{ left: 4, right: 4, top: 8 }} syncId="pta">
               <CartesianGrid vertical={false} />
               <XAxis dataKey="ts" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={fmt} tickLine={false} axisLine={false} minTickGap={40} className="text-xs" />
-              <YAxis tickLine={false} axisLine={false} width={48} className="text-xs" />
+              <YAxis tickLine={false} axisLine={false} width={52} className="text-xs" tickFormatter={yTick} />
               <ReferenceLine y={0} stroke="currentColor" opacity={0.3} />
               <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmt(Number(p?.[0]?.payload?.ts))} />} />
               <ChartLegend content={<ChartLegendContent />} />
