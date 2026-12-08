@@ -320,7 +320,7 @@ export function LiveReconciliation({
       <Section
         n={++n}
         title="Equity curve: live vs shadow"
-        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. Return %: each trade at live's position size over the live run's equity at its start, or its initial capital for a book on a shared account (shadow too); bp adds each trade's bp; USD weights by its notional.`}
+        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. Return %: each trade at live's position size over the live run's capital: its config start_usd, else its equity at start (shadow too); bp adds each trade's bp; USD weights by its notional.`}
       >
         <div className="flex gap-1">
           {(["pct", "bp", "usd"] as const).map((u) => (

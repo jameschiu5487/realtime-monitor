@@ -413,7 +413,7 @@ export function PaperVsLive({
           <CardTitle className="text-base">Cumulative PnL</CardTitle>
           <CardDescription className="text-xs">
             Live and paper over all their trades in the window, by close time. Return %: each strategy&apos;s PnL over its own
-            account (live: the run&apos;s equity at its start, or its initial capital for a book on a shared account; paper: its paper account), so the two are comparable whatever their size. Below:
+            account (live: the run&apos;s configured start_usd, else its equity at start; paper: its paper account), so the two are comparable whatever their size. Below:
             live − paper over matched trades only.
           </CardDescription>
         </CardHeader>

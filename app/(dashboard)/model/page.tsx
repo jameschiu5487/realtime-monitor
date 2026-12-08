@@ -132,7 +132,7 @@ async function loadLive(
 ): Promise<{ trades: LiveTrade[]; windows: LiveWindows; runCapital: Record<string, number>; error: string | null }> {
   const { data: runs, error: runsError } = await supabase
     .from("strategy_runs")
-    .select("run_id, strategy_id, start_time, end_time, initial_capital")
+    .select("run_id, strategy_id, start_time, end_time, initial_capital, start_usd:params->capital->>start_usd")
     .in("strategy_id", LIVE_STRATEGIES.map((s) => s.id))
     .eq("mode", "realtime");
   if (runsError) {
@@ -149,7 +149,7 @@ async function loadLive(
   const runCapital: Record<string, number> = {};
   const now = Date.now();
   for (const r of runs ?? []) {
-    runCapital[r.run_id] = returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id));
+    runCapital[r.run_id] = returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id), r.start_usd == null ? null : Number(r.start_usd));
     const name = nameOf.get(r.strategy_id) ?? "Unknown";
     strategyOfRun.set(r.run_id, name);
     // start_time can be null while the engine is still creating the run.

@@ -118,7 +118,8 @@ Auth：email/password，根目錄 `proxy.ts` 保護路由（Next 16 把 middlewa
   **`start_time` 實際可能是 null**（引擎會先建 run 再補時間），產生型別卻標 `string`；
   直接 `.slice()` / `new Date()` 會讓整頁 SSR 崩成 error boundary。
   **`initial_capital` 是引擎設定的規模，不是帳戶裡真的錢**（Super_Newtonz 每個 run 都設 20,000，實際開跑時 19,145～20,291）。
-  算報酬 % 的分母用 run 開始時的實際權益（`lib/run-start-equity.ts` 的 `returnBase`，/model 與 /paper PTA 已改），沒有權益列才退回 initial_capital。
+  算報酬 % 的分母走 `lib/run-start-equity.ts` 的 `returnBase`：**config 有 `params.capital.start_usd`（Jump Fade / Lagrange）就用它**（使用者 2026-12-08 定案），
+  否則用 run 開始時的實際權益，沒有權益列才退回 initial_capital。
   例外：共用帳戶上的小 book，`equity_curve.total_equity` 是**整個帳戶**的權益（Jump Fade Maker 30s 是 400 U 的 book、帳戶 ~5,858），
   起始權益超過 initial_capital 1.25 倍時改用 initial_capital，否則報酬會被縮小十幾倍。
 - **trades**: trade_id (PK), run_id (FK), ts, symbol, exchange, action, side ('buy'|'sell'),

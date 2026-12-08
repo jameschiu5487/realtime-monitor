@@ -26,7 +26,7 @@ async function loadLiveTrades(supabase: SupabaseClient) {
   const nameOf = new Map((children ?? []).map((c) => [c.strategy_id, c.name]));
   const { data: runs, error: runsError } = await supabase
     .from("strategy_runs")
-    .select("run_id, strategy_id, start_time, end_time, initial_capital")
+    .select("run_id, strategy_id, start_time, end_time, initial_capital, start_usd:params->capital->>start_usd")
     .in("strategy_id", [...nameOf.keys()])
     .eq("mode", "live");
   if (runsError) {
@@ -44,7 +44,7 @@ async function loadLiveTrades(supabase: SupabaseClient) {
       strategy: nameOf.get(r.strategy_id) ?? "Unknown",
       fromMs: Date.parse(r.start_time as string),
       toMs: r.end_time ? Date.parse(r.end_time) : null,
-      capital: returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id)),
+      capital: returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id), r.start_usd == null ? null : Number(r.start_usd)),
     }))
     .sort((a, b) => a.fromMs - b.fromMs);
   const runIds = (runs ?? []).map((r) => r.run_id);

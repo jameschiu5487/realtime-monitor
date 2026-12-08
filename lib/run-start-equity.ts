@@ -39,7 +39,11 @@ export async function runStartEquity(supabase: SupabaseClient, runIds: string[])
  * ~10,150 in the account; Super_Newtonz: 20,000 set, 19,145–20,291 real), so
  * it is used.
  */
-export function returnBase(initialCapital: number, startEquity: number | undefined): number {
+export function returnBase(initialCapital: number, startEquity: number | undefined, startUsd?: number | null): number {
+  // The engine's own configured book size, when the config carries one
+  // (params.capital.start_usd: Jump Fade / Lagrange books), is the base — the
+  // user's rule, 2026-12-08: live returns are over start_usd.
+  if (startUsd != null && startUsd > 0) return startUsd;
   if (startEquity == null) return initialCapital;
   if (!(initialCapital > 0)) return startEquity;
   return startEquity <= initialCapital * 1.25 ? startEquity : initialCapital;
