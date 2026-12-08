@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { runStartEquity } from "@/lib/run-start-equity";
+import { returnBase, runStartEquity } from "@/lib/run-start-equity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { loadShareSchedule } from "@/lib/share";
@@ -44,7 +44,7 @@ async function loadLiveTrades(supabase: SupabaseClient) {
       strategy: nameOf.get(r.strategy_id) ?? "Unknown",
       fromMs: Date.parse(r.start_time as string),
       toMs: r.end_time ? Date.parse(r.end_time) : null,
-      capital: startEquity.get(r.run_id) ?? (Number(r.initial_capital) || 0),
+      capital: returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id)),
     }))
     .sort((a, b) => a.fromMs - b.fromMs);
   const runIds = (runs ?? []).map((r) => r.run_id);

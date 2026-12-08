@@ -369,7 +369,7 @@ export function PaperVsLive({
             Paper: {paperLabel}, only on the live venue ({view.venues}). Live: {liveCapital[0]?.strategy ?? "—"}, {liveRun.length === 1 ? "the chosen run" : `${liveRun.length} runs`}. Window{" "}
             {fmt(view.start)} – {fmt(view.end)} {TZ_LABEL}, the live run&apos;s start to its end (or now). Matched = same symbol and side, paper signal within 10 min before / 2 min after
             the live entry. bp = PnL after fees ÷ entry notional. Paper U is rescaled from its account ({paperAccounts} U) to the live
-            run&apos;s capital at the time (now {Math.round(capitalAt(liveCapital, Date.now()) ?? 0).toLocaleString("en-US")} U, its equity at start); all U are your share.
+            run&apos;s capital at the time (now {Math.round(capitalAt(liveCapital, Date.now()) ?? 0).toLocaleString("en-US")} U); all U are your share.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 overflow-x-auto">
@@ -413,7 +413,7 @@ export function PaperVsLive({
           <CardTitle className="text-base">Cumulative PnL</CardTitle>
           <CardDescription className="text-xs">
             Live and paper over all their trades in the window, by close time. Return %: each strategy&apos;s PnL over its own
-            account (live: the run&apos;s equity at its start; paper: its paper account), so the two are comparable whatever their size. Below:
+            account (live: the run&apos;s equity at its start, or its initial capital for a book on a shared account; paper: its paper account), so the two are comparable whatever their size. Below:
             live − paper over matched trades only.
           </CardDescription>
         </CardHeader>

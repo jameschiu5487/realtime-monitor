@@ -28,3 +28,19 @@ export async function runStartEquity(supabase: SupabaseClient, runIds: string[])
   );
   return out;
 }
+
+/**
+ * The base for a run's return %: its equity at start, unless that is much more
+ * than the run's own size. A book on a shared account reports the whole
+ * account's equity — Jump Fade Maker 30s is a 400 U book (~15 U positions) on
+ * zoomex_1 at ~5,858 — and dividing by that shrank its returns ~15×; then
+ * initial_capital is the book's money. Start equity below initial_capital is
+ * the real money behind a larger configured size (Jump Fade Maker: 20,000 set,
+ * ~10,150 in the account; Super_Newtonz: 20,000 set, 19,145–20,291 real), so
+ * it is used.
+ */
+export function returnBase(initialCapital: number, startEquity: number | undefined): number {
+  if (startEquity == null) return initialCapital;
+  if (!(initialCapital > 0)) return startEquity;
+  return startEquity <= initialCapital * 1.25 ? startEquity : initialCapital;
+}

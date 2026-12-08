@@ -1,6 +1,6 @@
 export const dynamic = "force-dynamic";
 
-import { runStartEquity } from "@/lib/run-start-equity";
+import { returnBase, runStartEquity } from "@/lib/run-start-equity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { ModelMonitorContent } from "@/components/model/model-monitor-content";
@@ -149,7 +149,7 @@ async function loadLive(
   const runCapital: Record<string, number> = {};
   const now = Date.now();
   for (const r of runs ?? []) {
-    runCapital[r.run_id] = startEquity.get(r.run_id) ?? (Number(r.initial_capital) || 0);
+    runCapital[r.run_id] = returnBase(Number(r.initial_capital) || 0, startEquity.get(r.run_id));
     const name = nameOf.get(r.strategy_id) ?? "Unknown";
     strategyOfRun.set(r.run_id, name);
     // start_time can be null while the engine is still creating the run.
