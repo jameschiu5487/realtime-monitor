@@ -40,9 +40,11 @@ export async function runStartEquity(supabase: SupabaseClient, runIds: string[])
  * it is used.
  */
 export function returnBase(initialCapital: number, startEquity: number | undefined, startUsd?: number | null): number {
-  // The engine's own configured book size, when the config carries one
-  // (params.capital.start_usd: Jump Fade / Lagrange books), is the base — the
-  // user's rule, 2026-12-08: live returns are over start_usd.
+  // The engine's own configured book size, when the config carries one, is the
+  // base (user's rule, 2026-12-08): params.capital.start_usd on Jump Fade /
+  // Lagrange books, params.strategy.total_capital on Super_Newtonz (60,000;
+  // its params.capital is 20,000 at 3x default leverage). Callers pass
+  // whichever the run has.
   if (startUsd != null && startUsd > 0) return startUsd;
   if (startEquity == null) return initialCapital;
   if (!(initialCapital > 0)) return startEquity;
