@@ -75,6 +75,7 @@ npx shadcn@latest add <component>   # UI 元件加到 @/components/ui
 /paper                                 jump-fade observe 模擬成交（讀 jfm_observe；外部 jfm-checkpoint 寫入，需 authenticated 唯讀 policy）
                                        jfm_observe 沒記資金：每個策略×venue 帳戶 = 最大單筆 fill ÷ size_frac（v2 10k、v4 50k），
                                        別寫死 10k —— 曾讓 v4 報酬高估 5 倍（2026-11-05）
+                                       單筆 bp 分母用 `qty_filled × e`，不是 `qty_kept`：total_pnl 含被 trim 掉那部分的損益，用 kept 會高估有減倉的單
                                        資料在瀏覽器讀、存 IndexedDB，之後只抓 uploaded_at 之後的增量（`lib/hooks/use-paper-episodes.ts`）；
                                        改 select 欄位要把 `CACHE_VERSION` 加一，否則使用者會一直拿到舊形狀的快取
 /settings                              通知設定等
