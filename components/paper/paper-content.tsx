@@ -233,8 +233,11 @@ export function PaperContent({
         exit_vwap: r.exit_vwap == null ? null : Number(r.exit_vwap),
         qty_kept: Number(r.qty_kept),
         qty_filled: Number(r.qty_filled),
-        // Entry notional of what was kept.
-        notional: r.e == null ? null : Math.abs(Number(r.qty_kept) * Number(r.e)),
+        // Entry notional of everything filled. Not qty_kept: total_pnl includes
+        // the trimmed part's PnL, so dividing by the kept part alone overstated
+        // the bp of every trimmed episode (v4 vs live Maker, 11-28 run: −31.7 bp
+        // read, −40.2 bp real; ROBOUSDT +530 bp read, +301 real).
+        notional: r.e == null ? null : Math.abs(Number(r.qty_filled) * Number(r.e)),
         invalid: invalidReason(r),
         price_pnl: Number(r.price_pnl),
         commission_fee: Number(r.commission_fee),
