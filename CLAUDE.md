@@ -187,6 +187,8 @@ Overview 會靜默顯示錯的金額。要刪就同時處理兩張表，或事�
   欄位順序、排序方向、成交量單位都不一樣（BingX 只給 base、BitMart 給合約張數），
   解析錯不會噴錯、只會讓數字差 1000 倍。那裡記了每一家已實測驗證的對照與交叉驗算法。
   canonical↔native 符號轉換一律用 `lib/exchange-symbols.ts`，不要各自重寫。
+  **交易所清單型 API 會分頁**：Bybit / Zoomex 的 `instruments-info` 預設一頁 500 / ~357 筆，只讀第一頁會讓其餘幣種
+  靜默套用預設值（funding interval 一律變 8h，2026-12-09 修）；要帶 `limit` 並跟著 `nextPageCursor` 讀完。
 - **時間一律 UTC+8（Asia/Taipei），走 `lib/time.ts`**（使用者 2026-09-28 定案）：顯示用
   `formatDateTime/formatDate/formatTime`，切日／週／月用 `taipeiDayKey` 等。**不要**直接
   `toLocaleString()` 不帶 timeZone —— 它在瀏覽器是 UTC+8、在 Vercel server 渲染是 UTC，同一列會出現兩種時間；
