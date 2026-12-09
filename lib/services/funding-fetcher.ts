@@ -97,26 +97,47 @@ async function fetchBinanceFunding(): Promise<FundingSnapshot[]> {
   }
 }
 
+/**
+ * Every linear instrument from a Bybit-style instruments-info endpoint, all
+ * pages. It is cursor-paginated (default 500 per page on Bybit, ~357 on
+ * Zoomex), and reading only the first page left the rest without a
+ * fundingInterval, so they fell back to 8h: Bybit NMRUSDT showed 8h while it
+ * settles hourly (2026-12-09). limit=1000 is the max; follow nextPageCursor.
+ */
+async function fetchAllInstruments(url: string): Promise<{ symbol: string; fundingInterval: string }[] | null> {
+  const out: { symbol: string; fundingInterval: string }[] = [];
+  let cursor = "";
+  for (let page = 0; page < 10; page++) {
+    const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.retCode !== 0) return null;
+    out.push(...data.result.list);
+    cursor = data.result.nextPageCursor ?? "";
+    if (!cursor) break;
+  }
+  return out;
+}
+
 // Bybit Futures funding rates
 async function fetchBybitFunding(): Promise<FundingSnapshot[]> {
   try {
     // Fetch both tickers and instruments info in parallel
-    const [tickersRes, instrumentsRes] = await Promise.all([
+    const [tickersRes, instruments] = await Promise.all([
       fetch('https://api.bybit.com/v5/market/tickers?category=linear'),
-      fetch('https://api.bybit.com/v5/market/instruments-info?category=linear'),
+      fetchAllInstruments('https://api.bybit.com/v5/market/instruments-info?category=linear'),
     ]);
 
-    if (!tickersRes.ok || !instrumentsRes.ok) return [];
+    if (!tickersRes.ok || !instruments) return [];
 
     const tickersData = await tickersRes.json();
-    const instrumentsData = await instrumentsRes.json();
 
-    if (tickersData.retCode !== 0 || instrumentsData.retCode !== 0) return [];
+    if (tickersData.retCode !== 0) return [];
 
     // Build interval map from instruments info
     // fundingInterval is in minutes
     const intervalMap = new Map<string, number>();
-    for (const inst of instrumentsData.result.list) {
+    for (const inst of instruments) {
       const intervalMinutes = parseInt(inst.fundingInterval) || 480; // default 480 min = 8h
       intervalMap.set(inst.symbol, intervalMinutes / 60); // convert to hours
     }
@@ -159,11 +180,14 @@ async function fetchBingXFunding(): Promise<FundingSnapshot[]> {
         lastFundingRate: string;
         nextFundingTime: number;
         markPrice: string;
+        fundingIntervalHours?: number | string;
       }) => ({
         symbol: item.symbol.replace('-', ''),
         exchange: 'BingX' as Exchange,
         funding_rate: parseFloat(item.lastFundingRate),
-        funding_interval_hours: 8,
+        // premiumIndex carries each contract's own interval (NMR-USDT: 4); it
+        // was hard-coded to 8.
+        funding_interval_hours: Number(item.fundingIntervalHours) || 8,
         next_funding_time: new Date(item.nextFundingTime).toISOString(),
         mark_price: parseFloat(item.markPrice),
         fetched_at: new Date().toISOString(),
@@ -286,21 +310,20 @@ async function fetchBitgetFunding(): Promise<FundingSnapshot[]> {
 // Zoomex Futures funding rates (Bybit-like API with different base URL and path prefix)
 async function fetchZoomexFunding(): Promise<FundingSnapshot[]> {
   try {
-    const [tickersRes, instrumentsRes] = await Promise.all([
+    const [tickersRes, instruments] = await Promise.all([
       fetch('https://openapi.zoomex.com/cloud/trade/v3/market/tickers?category=linear'),
-      fetch('https://openapi.zoomex.com/cloud/trade/v3/market/instruments-info?category=linear'),
+      fetchAllInstruments('https://openapi.zoomex.com/cloud/trade/v3/market/instruments-info?category=linear'),
     ]);
 
-    if (!tickersRes.ok || !instrumentsRes.ok) return [];
+    if (!tickersRes.ok || !instruments) return [];
 
     const tickersData = await tickersRes.json();
-    const instrumentsData = await instrumentsRes.json();
 
-    if (tickersData.retCode !== 0 || instrumentsData.retCode !== 0) return [];
+    if (tickersData.retCode !== 0) return [];
 
     // Build interval map from instruments info (fundingInterval is in minutes)
     const intervalMap = new Map<string, number>();
-    for (const inst of instrumentsData.result.list) {
+    for (const inst of instruments) {
       const intervalMinutes = parseInt(inst.fundingInterval) || 480;
       intervalMap.set(inst.symbol, intervalMinutes / 60);
     }
