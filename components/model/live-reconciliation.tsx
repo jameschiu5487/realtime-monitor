@@ -35,6 +35,15 @@ const quantile = (xs: number[], q: number) => {
 };
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : null);
+/**
+ * Notional-weighted mean of a per-trade bp (weight = the position's gross
+ * entry notional): bp per unit of notional, so a 2,000 U trade counts ten times
+ * a 200 U one and the figure matches the money (user, 2026-12-13).
+ */
+const wmean = <T extends { grossUsd: number }>(ts: T[], f: (t: T) => number) => {
+  const w = ts.reduce((a, t) => a + t.grossUsd, 0);
+  return w > 0 ? ts.reduce((a, t) => a + f(t) * t.grossUsd, 0) / w : null;
+};
 const median = (xs: number[]) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -109,19 +118,20 @@ export function LiveReconciliation({
           earlyExit: all.filter((t) => t.event && t.settlementsCrossed === 0).length,
           pending: all.filter((t) => t.event && t.settlementsCrossed <= 1 && !isScored(t)).length,
           multi: all.filter((t) => t.settlementsCrossed > 1).length,
-          liveNet: mean(ok.map((t) => t.netBp)),
-          shadowNet: mean(ok.map((t) => t.event.y + t.event.settledFunding - fee)),
-          priceGap: mean(priceGaps),
+          // Means are notional-weighted (wmean); the median stays per trade.
+          liveNet: wmean(ok, (t) => t.netBp),
+          shadowNet: wmean(ok, (t) => t.event.y + t.event.settledFunding - fee),
+          priceGap: wmean(ok, (t) => t.priceBp - t.event.y),
           priceGapMed: median(priceGaps),
-          fundingGap: mean(ok.map((t) => t.fundingBp - t.event.settledFunding)),
-          feeGap: mean(ok.map((t) => t.feeBp + fee)),
+          fundingGap: wmean(ok, (t) => t.fundingBp - t.event.settledFunding),
+          feeGap: wmean(ok, (t) => t.feeBp + fee),
           liveTotal: all.reduce((a, t) => a + t.netBp, 0),
           // Price gap = −execution slippage + the rest, over the trades whose
           // slippage was measured (the same subset for all three).
           ...(() => {
             const m = ok.filter((t) => t.execSlipBp != null);
-            const pg = mean(m.map((t) => t.priceBp - t.event.y));
-            const slip = mean(m.map((t) => -(t.execSlipBp as number)));
+            const pg = wmean(m, (t) => t.priceBp - t.event.y);
+            const slip = wmean(m, (t) => -(t.execSlipBp as number));
             return {
               slipN: m.length,
               slipPriceGap: pg,
@@ -287,7 +297,7 @@ export function LiveReconciliation({
           ])}
         />
         <p className="text-xs text-muted-foreground">
-          Per-trade means over scored trades: matched to the settlement they were entered for, shadow y closed and funding settled.
+          Notional-weighted means (each trade weighted by its both-leg entry notional) over scored trades: matched to the settlement they were entered for, shadow y closed and funding settled.
           Early exits (left before that settlement, e.g. FundingReversal) are scored against the shadow holding through it.{" "}
           {summary.map((s) => `${s.name}: ${s.earlyExit} early exits, ${s.pending} still pending, ${s.multi} held across several (not comparable), ${s.noEvent} with no shadow event`).join(" · ")}.
           Left out everywhere but the trade list: trades from before a strategy ran the model (Newtonz before{" "}
@@ -312,7 +322,7 @@ export function LiveReconciliation({
           Exec slippage is the engine&apos;s own measure per fill (trades.exec_slippage_bps: fill price vs its reference quote, positive = paid),
           summed over the position&apos;s open and close fills and put on the shadow&apos;s unit; shown as a negative gap. The binance leg
           fills as a maker at its limit price, so it adds no slippage. Quote / timing is the rest of the price gap: the engine&apos;s reference
-          quotes and fill times differ from the prices and times the shadow&apos;s y is measured on. Per-trade means over scored trades
+          quotes and fill times differ from the prices and times the shadow&apos;s y is measured on. Notional-weighted means over scored trades
           whose fills were found.
         </p>
       </Section>
