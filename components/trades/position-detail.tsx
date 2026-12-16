@@ -31,6 +31,12 @@ import type { CombinedTrade } from "@/lib/types/database";
 const LEG_COLORS = ["#3b82f6", "#eab308"];
 const BEFORE_MS = 2 * 3_600_000;
 const AFTER_MS = 3_600_000;
+/**
+ * The spread chart matches the opportunity page's: a 1-day moving average of
+ * the spread with ±1/2/3σ bands (opportunity-spread-modal.tsx). A day before
+ * the window is fetched so the bands exist from the window's start.
+ */
+const MA_SPAN_MS = 24 * 3_600_000;
 /** Fills this close to the position's entry/exit belong to it. */
 const FILL_WINDOW_MS = 2 * 60_000;
 /** A settlement at the exit minute still counts (exits land a few seconds after it). */
@@ -60,6 +66,8 @@ interface Fill {
 interface Market {
   klines: [number, number][];
   funding: [number, number][];
+  /** Candle size, minutes. */
+  interval: number;
 }
 
 const sideSign = (side: string) => (side.toLowerCase() === "long" ? 1 : -1);
@@ -120,7 +128,7 @@ function Body({ legs: legsRaw, share }: { legs: CombinedTrade[]; share: ShareSch
         if (e) setError(e.message);
         setFills((data ?? []) as unknown as Fill[]);
       });
-    const start = entryMs - BEFORE_MS;
+    const start = entryMs - BEFORE_MS - MA_SPAN_MS;
     const end = Math.min(exitMs + AFTER_MS, Date.now());
     void Promise.all(
       legs.map(async (l) => {
@@ -128,7 +136,7 @@ function Body({ legs: legsRaw, share }: { legs: CombinedTrade[]; share: ShareSch
           `/api/position-market?exchange=${encodeURIComponent(l.exchange)}&symbol=${encodeURIComponent(l.symbol)}&start=${start}&end=${end}`
         );
         const m = (await res.json()) as Market;
-        return [l.exchange, { klines: m.klines ?? [], funding: m.funding ?? [] }] as const;
+        return [l.exchange, { klines: m.klines ?? [], funding: m.funding ?? [], interval: Number(m.interval) || 1 }] as const;
       })
     )
       .then((pairs) => alive && setMarkets(Object.fromEntries(pairs)))
@@ -230,10 +238,35 @@ function Body({ legs: legsRaw, share }: { legs: CombinedTrade[]; share: ShareSch
         byT.set(t, row);
       }
     });
-    return [...byT.values()]
-      .sort((a, b) => a.t - b.t)
-      .map((r) => (hedge && r.p0 && r.p1 ? { ...r, spread: ((r.p1 - r.p0) / r.p0) * 1e4 } : r));
-  }, [markets, legView, hedge]);
+    // Carry each leg's last close forward so the spread has a value at every candle.
+    const rows = [...byT.values()].sort((a, b) => a.t - b.t);
+    const last: Record<string, number> = {};
+    for (const r of rows) {
+      for (let i = 0; i < legView.length; i++) {
+        const k = `p${i}`;
+        if (r[k] != null) last[k] = r[k];
+        else if (last[k] != null) r[k] = last[k];
+      }
+      if (hedge && r.p0 > 0 && r.p1 > 0) r.spread = ((r.p1 - r.p0) / r.p0) * 1e4;
+    }
+    // 1-day MA and σ bands of the spread, as on the opportunity page.
+    if (hedge) {
+      const interval = markets[legView[0].leg.exchange]?.interval ?? 1;
+      const n = Math.max(2, Math.round(MA_SPAN_MS / (interval * 60_000)));
+      const withSpread = rows.filter((r) => r.spread != null);
+      for (let i = n - 1; i < withSpread.length; i++) {
+        let sum = 0;
+        for (let j = i - n + 1; j <= i; j++) sum += withSpread[j].spread;
+        const ma = sum / n;
+        let sq = 0;
+        for (let j = i - n + 1; j <= i; j++) sq += (withSpread[j].spread - ma) ** 2;
+        const sd = Math.sqrt(sq / n);
+        Object.assign(withSpread[i], { ma, upper1: ma + sd, lower1: ma - sd, upper2: ma + 2 * sd, lower2: ma - 2 * sd, upper3: ma + 3 * sd, lower3: ma - 3 * sd });
+      }
+    }
+    // The warm-up day only feeds the bands; show from 2 h before entry.
+    return rows.filter((r) => r.t >= entryMs - BEFORE_MS);
+  }, [markets, legView, hedge, entryMs]);
   const spreadAt = (ms: number) => {
     const a = legView[0];
     const b = legView[1];
@@ -312,24 +345,42 @@ function Body({ legs: legsRaw, share }: { legs: CombinedTrade[]; share: ShareSch
             {hedge && (
               <>
                 <ChartContainer
-                  config={{ spread: { label: `Spread (${legView[1].leg.exchange} − ${legView[0].leg.exchange}) / ${legView[0].leg.exchange}, bp`, color: "#a78bfa" } }}
-                  className="aspect-auto h-[160px] w-full"
+                  config={{
+                    spread: { label: `Spread (${legView[1].leg.exchange} − ${legView[0].leg.exchange}) / ${legView[0].leg.exchange}, bp`, color: "#3b82f6" },
+                    ma: { label: "MA (1 day)", color: "#f59e0b" },
+                    upper1: { label: "±1σ", color: "#a855f7" },
+                    upper2: { label: "±2σ", color: "#c084fc" },
+                    upper3: { label: "±3σ", color: "#d8b4fe" },
+                  }}
+                  className="aspect-auto h-[240px] w-full"
                 >
                   <LineChart data={chart} margin={{ left: 4, right: 8, top: 8 }} syncId="pos">
                     <CartesianGrid vertical={false} />
                     <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={fmt} minTickGap={50} tickLine={false} axisLine={false} className="text-xs" />
-                    <YAxis width={64} tickLine={false} axisLine={false} className="text-xs" />
+                    <YAxis width={64} domain={["auto", "auto"]} tickLine={false} axisLine={false} className="text-xs" tickFormatter={(v: number) => `${Number(v.toFixed(1))}bp`} />
                     <ReferenceArea x1={entryMs} x2={exitMs} fill="var(--muted-foreground)" fillOpacity={0.12} />
-                    <ReferenceLine y={0} stroke="currentColor" opacity={0.3} />
+                    <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
+                    {settleLines.map((t) => (
+                      <ReferenceLine key={`s${t}`} x={t} stroke="#ef4444" strokeDasharray="4 2" />
+                    ))}
                     <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => fmt(Number(p?.[0]?.payload?.t))} />} />
                     <ChartLegend content={<ChartLegendContent />} />
-                    <Line dataKey="spread" stroke="#a78bfa" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls />
+                    {/* Same lines and colours as the opportunity spread chart. */}
+                    <Line dataKey="upper3" stroke="#d8b4fe" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="lower3" stroke="#d8b4fe" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="upper2" stroke="#c084fc" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="lower2" stroke="#c084fc" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="upper1" stroke="#a855f7" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="lower1" stroke="#a855f7" strokeWidth={1} dot={false} isAnimationActive={false} legendType="none" />
+                    <Line dataKey="ma" stroke="#f59e0b" strokeWidth={2} dot={false} isAnimationActive={false} />
+                    <Line dataKey="spread" stroke="#3b82f6" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls />
                     {spreadAt(entryMs) != null && <ReferenceDot x={entryMs} y={spreadAt(entryMs) as number} r={5} fill="#10b981" stroke="white" />}
                     {spreadAt(exitMs) != null && <ReferenceDot x={exitMs} y={spreadAt(exitMs) as number} r={5} fill="#ef4444" stroke="white" />}
                   </LineChart>
                 </ChartContainer>
                 <p className="text-[11px] text-muted-foreground">
-                  Entry spread {signed(spreadAt(entryMs), 1, " bp")} → exit {signed(spreadAt(exitMs), 1, " bp")} (fill prices).
+                  Entry spread {signed(spreadAt(entryMs), 1, " bp")} → exit {signed(spreadAt(exitMs), 1, " bp")} (fill prices). Amber: 1-day MA;
+                  purple: ±1/2/3σ; dashed red: funding settlements held through.
                 </p>
               </>
             )}
