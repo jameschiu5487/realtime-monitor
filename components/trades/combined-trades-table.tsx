@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import type { CombinedTrade } from "@/lib/types/database";
 import { formatDateTime as taipeiDateTime } from "@/lib/time";
 import { constantShare, ratioAt, type ShareSchedule } from "@/lib/share";
+import { PositionDetail } from "@/components/trades/position-detail";
 
 const NO_SCALING = constantShare(1);
 
@@ -247,6 +248,22 @@ function HedgePairSummaryRow({ pair, share = NO_SCALING }: { pair: HedgePair; sh
   );
 }
 
+/** The symbol, clickable: opens the position detail without toggling the row. */
+function SymbolButton({ symbol, onClick }: { symbol: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="font-medium text-primary underline-offset-4 hover:underline"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {symbol}
+    </button>
+  );
+}
+
 function PositionRow({
   position,
   isExpanded,
@@ -254,6 +271,7 @@ function PositionRow({
   isPartOfPair,
   isFirstInPair,
   share = NO_SCALING,
+  onOpenDetail,
 }: {
   position: CombinedTrade;
   isExpanded: boolean;
@@ -261,6 +279,8 @@ function PositionRow({
   isPartOfPair: boolean;
   isFirstInPair: boolean;
   share?: ShareSchedule;
+  /** Opens the position detail (both legs of the pair). */
+  onOpenDetail: () => void;
 }) {
   const shareRatio = ratioAt(share, position.ts);
   return (
@@ -287,7 +307,9 @@ function PositionRow({
       <TableCell className="font-mono text-xs">
         {formatDateTime(position.ts)}
       </TableCell>
-      <TableCell className="font-medium">{position.symbol}</TableCell>
+      <TableCell className="font-medium">
+        <SymbolButton symbol={position.symbol} onClick={onOpenDetail} />
+      </TableCell>
       <TableCell>{position.exchange}</TableCell>
       <TableCell>
         <Badge variant={position.side === "long" ? "default" : "secondary"}>
@@ -333,6 +355,8 @@ function PositionRow({
 
 export function CombinedTradesTable({ combinedTrades, enableHedge, share = NO_SCALING }: CombinedTradesTableProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  // The position open in the detail panel: one leg, or a hedge pair's two.
+  const [detail, setDetail] = useState<CombinedTrade[] | null>(null);
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     field: "ts",
     direction: "desc",
@@ -484,6 +508,7 @@ export function CombinedTradesTable({ combinedTrades, enableHedge, share = NO_SC
                     isPartOfPair={isActualPair}
                     isFirstInPair={index === 0}
                     share={share}
+                    onOpenDetail={() => setDetail(pair.positions)}
                   />
                 ))}
                 {isExpanded && isActualPair && <HedgePairSummaryRow key={`${pair.id}-summary`} pair={pair} share={share} />}
@@ -503,7 +528,9 @@ export function CombinedTradesTable({ combinedTrades, enableHedge, share = NO_SC
               <TableCell className="font-mono text-xs">
                 {formatDateTime(position.ts)}
               </TableCell>
-              <TableCell className="font-medium">{position.symbol}</TableCell>
+              <TableCell className="font-medium">
+                <SymbolButton symbol={position.symbol} onClick={() => setDetail([position])} />
+              </TableCell>
               <TableCell>{position.exchange}</TableCell>
               <TableCell>
                 <Badge variant={position.side === "long" ? "default" : "secondary"}>
@@ -549,6 +576,7 @@ export function CombinedTradesTable({ combinedTrades, enableHedge, share = NO_SC
         )}
       </TableBody>
       </Table>
+      <PositionDetail legs={detail} share={share} onClose={() => setDetail(null)} />
     </div>
   );
 }
