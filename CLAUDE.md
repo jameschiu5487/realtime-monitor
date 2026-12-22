@@ -130,6 +130,8 @@ Auth：email/password，根目錄 `proxy.ts` 保護路由（Next 16 把 middlewa
 - **positions**（持倉快照）：引擎平倉時**不寫 position = 0 的列，只是停止寫入**，
   所以「多久沒寫就算平倉」要看各 run 的寫入頻率（Newtonz 每 ~2 s、Kepler 每 ~15 min）。
   統一用固定秒數會讓慢的引擎持倉閃一下就消失；`/positions` 依每個 run 自己的寫入間隔判斷。
+  `mark_price` 是引擎寫入的**交易所 mark**（Binance 即 premiumIndex 的 markPrice），可能跟實際成交價差好幾 %
+  （INITUSDT 2026-12-22 差 8%），unrealized_pnl 也是用它算的；`/positions` 的 Last Price 欄另外從交易所即時抓。
 - **combined_trades**（持倉級 P&L）: combined_trade_id (PK), run_id, ts, symbol, exchange,
   side ('long'|'short'), quantity, entry_price, exit_price, holding_period_hours,
   price_pnl, funding_fee_realized, commission_fee, total_pnl
