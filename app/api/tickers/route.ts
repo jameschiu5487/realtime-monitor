@@ -36,9 +36,13 @@ async function fetchBinanceTickers(market: Market): Promise<Record<string, Ticke
   return map;
 }
 
-async function fetchBybitTickers(market: Market): Promise<Record<string, TickerQuote>> {
+// Zoomex serves the same payload as Bybit under another base (perp only here).
+async function fetchBybitTickers(
+  market: Market,
+  base = "https://api.bybit.com/v5/market"
+): Promise<Record<string, TickerQuote>> {
   const category = market === "perp" ? "linear" : "spot";
-  const url = `https://api.bybit.com/v5/market/tickers?category=${category}`;
+  const url = `${base}/tickers?category=${category}`;
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) return {};
   const data = await response.json();
@@ -214,6 +218,7 @@ export async function GET(request: NextRequest) {
   if (
     (exchange !== "Binance" &&
       exchange !== "Bybit" &&
+      exchange !== "Zoomex" &&
       exchange !== "Alpaca" &&
       exchange !== "OKX" &&
       exchange !== "Hyperliquid" &&
@@ -225,6 +230,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (exchange === "Zoomex") {
+      if (market !== "perp") {
+        return NextResponse.json({ error: "Zoomex only supports perp" }, { status: 400 });
+      }
+      return NextResponse.json(await fetchBybitTickers(market, "https://openapi.zoomex.com/cloud/trade/v3/market"));
+    }
     if (exchange === "Hyperliquid") {
       if (market !== "perp") {
         return NextResponse.json({ error: "Hyperliquid only supports perp" }, { status: 400 });

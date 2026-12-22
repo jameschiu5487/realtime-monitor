@@ -85,6 +85,30 @@ function getPositionSideColor(position: number): string {
   return "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20";
 }
 
+/** positions.exchange → /api/tickers exchange name; symbols are the native ones these venues share. */
+const TICKER_EXCHANGES: Record<string, string> = { binance: "Binance", bybit: "Bybit", zoomex: "Zoomex" };
+const LAST_PRICE_POLL_MS = 10_000;
+/** Last vs mark beyond this is flagged. */
+const MARK_GAP_WARN = 0.01;
+
+/** Exchange last price, with its gap to the mark; red beyond 1 %. */
+function LastPriceCell({ last, mark }: { last: number | undefined; mark: number | null | undefined }) {
+  if (last == null) return <TableCell className="text-right font-mono text-sm py-2.5 text-muted-foreground">—</TableCell>;
+  const gap = mark ? (last - mark) / mark : null;
+  const far = gap != null && Math.abs(gap) > MARK_GAP_WARN;
+  return (
+    <TableCell className={cn("text-right font-mono text-sm py-2.5", far && "text-red-500")}>
+      ${Number(last.toPrecision(6)).toString()}
+      {gap != null && (
+        <div className={cn("text-[11px]", far ? "text-red-500" : "text-muted-foreground")}>
+          {gap > 0 ? "+" : ""}
+          {(gap * 100).toFixed(2)}% vs mark
+        </div>
+      )}
+    </TableCell>
+  );
+}
+
 export function AllPositionsContent({
   initialPositions,
   initialTotalNotionalValue,
@@ -265,6 +289,42 @@ export function AllPositionsContent({
   // Engines don't write a flat row on close; they stop writing. A position is
   // closed after its run's own window passes with no INSERT (5 s for Newtonz,
   // ~20 min for Kepler, which writes every ~15 min) — see positions/page.tsx.
+  // Last traded price, straight from the exchanges (/api/tickers), not the DB:
+  // shown next to the engine's mark price, which can sit far from where the
+  // contract trades (Binance INITUSDT 2026-12-22: mark 0.1352, last 0.1247).
+  const [lastPrices, setLastPrices] = useState<Record<string, number>>({});
+  const venuesKey = useMemo(
+    () => [...new Set(positions.map((p) => p.exchange.toLowerCase()))].sort().join(","),
+    [positions]
+  );
+  useEffect(() => {
+    const venues = venuesKey.split(",").filter((v) => TICKER_EXCHANGES[v]);
+    if (venues.length === 0) return;
+    let alive = true;
+    const load = async () => {
+      const out: Record<string, number> = {};
+      await Promise.all(
+        venues.map(async (v) => {
+          try {
+            const res = await fetch(`/api/tickers?exchange=${TICKER_EXCHANGES[v]}&market=perp`, { cache: "no-store" });
+            if (!res.ok) return;
+            const map = (await res.json()) as Record<string, { last: number }>;
+            for (const [sym, q] of Object.entries(map)) if (q?.last > 0) out[`${v}|${sym}`] = q.last;
+          } catch {
+            // One venue failing leaves its cells blank.
+          }
+        })
+      );
+      if (alive) setLastPrices(out);
+    };
+    void load();
+    const id = setInterval(load, LAST_PRICE_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [venuesKey]);
+
   const activePositions = useMemo<PositionWithStrategy[]>(() => {
     return positions.filter((pos) => {
       const key = `${pos.run_id}-${pos.symbol}-${pos.exchange}`;
@@ -358,7 +418,7 @@ export function AllPositionsContent({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table className="min-w-[800px]">
+              <Table className="min-w-[880px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Strategy</TableHead>
@@ -368,6 +428,7 @@ export function AllPositionsContent({
                     <TableHead className="text-right hidden sm:table-cell">Qty</TableHead>
                     <TableHead className="text-right hidden md:table-cell">Avg Price</TableHead>
                     <TableHead className="text-right">Mark Price</TableHead>
+                    <TableHead className="text-right">Last Price</TableHead>
                     <TableHead className="text-right">Notional</TableHead>
                     <TableHead className="text-right">Unrealized P&L</TableHead>
                     <TableHead className="text-right hidden sm:table-cell">Lev</TableHead>
@@ -423,6 +484,7 @@ export function AllPositionsContent({
                         <TableCell className="text-right font-mono text-sm py-2.5">
                           ${formatNumber(pos.mark_price, 4)}
                         </TableCell>
+                        <LastPriceCell last={lastPrices[`${pos.exchange.toLowerCase()}|${pos.symbol}`]} mark={pos.mark_price} />
                         <TableCell className="text-right font-mono text-sm py-2.5">
                           ${formatCurrency(Math.abs(pos.notional_value))}
                         </TableCell>
