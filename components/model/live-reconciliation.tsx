@@ -214,13 +214,9 @@ export function LiveReconciliation({
   // live run's capital, so the shadow reads as "this trade, at live's size,
   // on live's account". USD is the same without the capital; bp is unweighted.
   const [curveUnit, setCurveUnit] = useState<"pct" | "bp" | "usd">("pct");
+  // USD: runs of one strategy can run on different capital, so each trade's U
+  // is rescaled to the strategy's latest run (U × latest capital ÷ its run's).
   const curves = useMemo(() => {
-    const scale = (t: Scored) => {
-      if (curveUnit === "bp") return 1;
-      if (curveUnit === "usd") return t.grossUsd / 1e4;
-      const cap = runCapital[t.runId];
-      return cap > 0 ? (t.grossUsd / 1e4 / cap) * 100 : 0;
-    };
     const series: CurveSeries[] = [];
     const diffs: CurveSeries[] = [];
     const ts = new Set<number>();
@@ -228,6 +224,13 @@ export function LiveReconciliation({
       const trades = matched
         .filter((t): t is Scored => t.strategy === s.name && !excludedReason(t) && isScored(t))
         .sort((a, b) => a.event.ts - b.event.ts);
+      const refCap = runCapital[trades.at(-1)?.runId ?? ""] ?? 0;
+      const scale = (t: Scored) => {
+        if (curveUnit === "bp") return 1;
+        const cap = runCapital[t.runId];
+        if (curveUnit === "usd") return (t.grossUsd / 1e4) * (refCap > 0 && cap > 0 ? refCap / cap : 1);
+        return cap > 0 ? (t.grossUsd / 1e4 / cap) * 100 : 0;
+      };
       const live = new Map<number, number>();
       const shadow = new Map<number, number>();
       // Execution slippage alone, as a gap (negative = cost); fills not found add 0.
@@ -330,7 +333,7 @@ export function LiveReconciliation({
       <Section
         n={++n}
         title="Equity curve: live vs shadow"
-        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. Return %: each trade at live's position size over the live run's configured capital (start_usd, or strategy.total_capital), else its equity at start (shadow too); bp adds each trade's bp; USD weights by its notional.`}
+        desc={`Cumulative net of the scored trades above, per strategy: live solid, shadow dashed (at the exchange fee ${fee} bp, no slippage). The space between a strategy's two lines is its cumulative gap. Return %: each trade at live's position size over the live run's configured capital (start_usd, or strategy.total_capital), else its equity at start (shadow too); bp adds each trade's bp; USD weights by its notional, rescaled to the strategy's latest run's capital when its runs ran on different capital.`}
       >
         <div className="flex gap-1">
           {(["pct", "bp", "usd"] as const).map((u) => (
