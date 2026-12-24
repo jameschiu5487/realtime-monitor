@@ -230,7 +230,7 @@ export function PaperVsLive({
   live: liveRaw,
   liveCapital,
   liveRun,
-  paperCapitals,
+  paperCapitalAt,
   share,
   paperLabel,
 }: {
@@ -240,8 +240,8 @@ export function PaperVsLive({
   /** Live run id, or "all". The window is its span. */
   /** Chosen live run ids; the window is their spans. */
   liveRun: readonly string[];
-  /** Paper account size per strategy (one venue). */
-  paperCapitals: Map<string, number>;
+  /** Paper account size of a strategy (one venue) at a time: it can change mid-way. */
+  paperCapitalAt: (strategy: string, t: number) => number;
   share: ShareSchedule;
   paperLabel: string;
 }) {
@@ -253,14 +253,17 @@ export function PaperVsLive({
   // Paper PnL on the live account's capital at the signal, at the viewer's share.
   const paperUsd = useCallback(
     (p: PtaPaperRow) => {
-      const own = paperCapitals.get(p.strategy ?? "unknown");
+      const own = paperCapitalAt(p.strategy ?? "unknown", p.t_sig);
       const target = capitalAt(liveCapital, p.t_sig);
       return (own && target ? (p.total_pnl * target) / own : p.total_pnl) * ratioAt(share, p.t_flat);
     },
-    [liveCapital, paperCapitals, share]
+    [liveCapital, paperCapitalAt, share]
   );
   const paperAccounts = [...new Set(paper.map((p) => p.strategy ?? "unknown"))]
-    .map((k) => `${k} ${(paperCapitals.get(k) ?? 0).toLocaleString("en-US")}`)
+    .map((k) => {
+      const caps = [...new Set(paper.filter((p) => (p.strategy ?? "unknown") === k).map((p) => paperCapitalAt(k, p.t_sig)))];
+      return `${k} ${caps.map((c) => c.toLocaleString("en-US")).join(" → ")}`;
+    })
     .join(", ");
 
   const view = useMemo(() => {
@@ -302,7 +305,7 @@ export function PaperVsLive({
       return cap ? (((l.bp ?? 0) * l.notional) / 1e4 / cap) * 100 : 0;
     };
     const paperPct = (p: PtaPaperRow) => {
-      const cap = paperCapitals.get(p.strategy ?? "unknown");
+      const cap = paperCapitalAt(p.strategy ?? "unknown", p.t_sig);
       return cap ? (p.total_pnl / cap) * 100 : 0;
     };
     // USDT across runs of different size: each trade rescaled to the latest
@@ -362,7 +365,7 @@ export function PaperVsLive({
       refCap,
       multiCap: new Set(chosen.map((r) => r.capital)).size > 1,
     };
-  }, [liveAll, paper, paperUsd, liveCapital, liveRun, paperCapitals]);
+  }, [liveAll, paper, paperUsd, liveCapital, liveRun, paperCapitalAt]);
 
   if (liveAll.length === 0) {
     return <p className="py-6 text-center text-sm text-muted-foreground">No live trades in this run (or no access to the strategy).</p>;

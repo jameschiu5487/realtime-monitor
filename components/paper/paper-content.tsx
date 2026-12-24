@@ -100,6 +100,60 @@ function strategyCapitals(rows: PaperRow[]): Map<string, number> {
   return out;
 }
 
+/**
+ * A strategy's paper account size at a time. It can change without the params
+ * saying so: jump_fade_maker_sec_b30k8 went 50,000 → 5,000 on 2026-12-23 (max
+ * fill 2,500 → 250, params unchanged), and a fixed size made its later returns
+ * ~10× too small. So: the largest fill in the 24 h from t on ÷ size_frac — a
+ * forward window, since a cut shows only as fills stopping being large. Near
+ * the end of the data, where that window is short, the data's last 24 h count
+ * (not the 24 h before t, which reaches back past a cut).
+ */
+const CAPITAL_WINDOW_MS = 24 * 3600_000;
+function strategyCapitalAt(rows: PaperRow[], fallback: Map<string, number>) {
+  const fills = new Map<string, { t: number; n: number }[]>();
+  const frac = new Map<string, number>();
+  for (const r of rows) {
+    const k = strategyOf(r);
+    if (r.e != null) {
+      const arr = fills.get(k) ?? [];
+      arr.push({ t: r.t_sig, n: Math.abs(r.qty_filled * r.e) });
+      fills.set(k, arr);
+    }
+    const f = Number(r.size_frac);
+    if (r.size_frac != null && f > 0) frac.set(k, f);
+  }
+  for (const arr of fills.values()) arr.sort((a, b) => a.t - b.t);
+  const lowerBound = (arr: { t: number }[], t: number) => {
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[mid].t < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const memo = new Map<string, number>();
+  return (k: string, t: number): number => {
+    const key = `${k}|${t}`;
+    const hit = memo.get(key);
+    if (hit != null) return hit;
+    const arr = fills.get(k);
+    let out = fallback.get(k) ?? FALLBACK_CAPITAL;
+    if (arr && arr.length) {
+      const last = arr[arr.length - 1].t;
+      const from = Math.min(t, last - CAPITAL_WINDOW_MS);
+      let m = 0;
+      for (let i = lowerBound(arr, from); i < arr.length && arr[i].t <= t + CAPITAL_WINDOW_MS; i++) m = Math.max(m, arr[i].n);
+      const cap = Math.round(m / (frac.get(k) ?? DEFAULT_SIZE_FRAC) / 100) * 100;
+      if (cap > 0) out = cap;
+    }
+    memo.set(key, out);
+    return out;
+  };
+}
+
 /** A selection's capital: one account per (strategy, venue) it trades on. */
 function accountCapital(rows: PaperRow[], capitals: Map<string, number>): number {
   const accounts = new Set(rows.map((r) => `${strategyOf(r)}|${r.venue}`));
@@ -323,6 +377,7 @@ export function PaperContent({
   const rowsA = useMemo(() => (compareStart == null ? allA : allA.filter((r) => r.t_sig >= compareStart)), [allA, compareStart]);
   const rowsB = useMemo(() => (compareStart == null ? allB : allB.filter((r) => r.t_sig >= compareStart)), [allB, compareStart]);
   const capitals = useMemo(() => strategyCapitals(rows), [rows]);
+  const capitalAt = useMemo(() => strategyCapitalAt(rows, capitals), [rows, capitals]);
   const statsA = useMemo(() => computeStats(rowsA, accountCapital(rowsA, capitals)), [rowsA, capitals]);
   const statsB = useMemo(() => computeStats(rowsB, accountCapital(rowsB, capitals)), [rowsB, capitals]);
   // A + B as a union, so an episode in both selections is counted once. Each
@@ -455,7 +510,7 @@ export function PaperContent({
               <SelectionPicker strategies={strategies} resolved={lineP} onChange={setSelP} />
             </CardContent>
           </Card>
-          <PaperVsLive paper={rowsP} live={bookLive} liveCapital={bookCapital} liveRun={liveRun} paperCapitals={capitals} share={share} paperLabel={selectionLabel(lineP.sel)} />
+          <PaperVsLive paper={rowsP} live={bookLive} liveCapital={bookCapital} liveRun={liveRun} paperCapitalAt={capitalAt} share={share} paperLabel={selectionLabel(lineP.sel)} />
         </>
       ) : (
       <>
