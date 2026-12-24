@@ -305,15 +305,26 @@ export function PaperVsLive({
       const cap = paperCapitals.get(p.strategy ?? "unknown");
       return cap ? (p.total_pnl / cap) * 100 : 0;
     };
+    // USDT across runs of different size: each trade rescaled to the latest
+    // chosen run's capital (its U × refCap ÷ the capital it ran on), so a
+    // restart at 4× the size doesn't make later trades weigh 4× in the curve.
+    const chosen = liveCapital.filter((r) => liveRun.includes(r.runId)).sort((a, b) => a.fromMs - b.fromMs);
+    const refCap = chosen.at(-1)?.capital ?? null;
+    const toRef = (u: number, t: number) => {
+      const cap = capitalAt(liveCapital, t);
+      return refCap && cap ? (u * refCap) / cap : u;
+    };
+    const liveUsd = (l: LiveRow) => toRef(l.pnl, l.entryMs);
+    const paperUsdRef = (p: PtaPaperRow) => toRef(paperUsd(p), p.t_sig);
     const events = [
-      ...live.map((l) => ({ ts: l.exitMs, live: { usd: l.pnl, bp: l.bp ?? 0, pct: livePct(l) }, paper: null, diff: null })),
-      ...pap.map((p) => ({ ts: p.t_flat, live: null, paper: { usd: paperUsd(p), bp: paperBp(p) ?? 0, pct: paperPct(p) }, diff: null })),
+      ...live.map((l) => ({ ts: l.exitMs, live: { usd: liveUsd(l), bp: l.bp ?? 0, pct: livePct(l) }, paper: null, diff: null })),
+      ...pap.map((p) => ({ ts: p.t_flat, live: null, paper: { usd: paperUsdRef(p), bp: paperBp(p) ?? 0, pct: paperPct(p) }, diff: null })),
       ...both.map((x) => ({
         ts: Math.max(x.live!.exitMs, x.paper!.t_flat),
         live: null,
         paper: null,
         diff: {
-          usd: x.live!.pnl - paperUsd(x.paper!),
+          usd: liveUsd(x.live!) - paperUsdRef(x.paper!),
           bp: (x.live!.bp ?? 0) - (paperBp(x.paper!) ?? 0),
           pct: livePct(x.live!) - paperPct(x.paper!),
         },
@@ -348,6 +359,8 @@ export function PaperVsLive({
       curve,
       counts: { both: both.length, liveOnly: live.length - both.length, paperOnly: pap.length - both.length },
       venues: [...venues].join(", "),
+      refCap,
+      multiCap: new Set(chosen.map((r) => r.capital)).size > 1,
     };
   }, [liveAll, paper, paperUsd, liveCapital, liveRun, paperCapitals]);
 
@@ -413,8 +426,10 @@ export function PaperVsLive({
           <CardTitle className="text-base">Cumulative PnL</CardTitle>
           <CardDescription className="text-xs">
             Live and paper over all their trades in the window, by close time. Return %: each strategy&apos;s PnL over its own
-            account (live: the run&apos;s configured start_usd, else its equity at start; paper: its paper account), so the two are comparable whatever their size. Below:
-            live − paper over matched trades only.
+            account (live: the run&apos;s configured start_usd, else its equity at start; paper: its paper account), each trade over
+            the capital it ran on, so runs of different size join without a jump. USDT: every trade rescaled to{" "}
+            {view.refCap ? `${Math.round(view.refCap).toLocaleString("en-US")} U, the latest chosen run's capital` : "the live capital"}
+            {view.multiCap ? " (the chosen runs ran on different capital)" : ""}. Below: live − paper over matched trades only.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 px-2 sm:px-6">
