@@ -55,7 +55,7 @@ const usd = (v: number | null | undefined, d = 2) =>
   v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
 const tone = (v: number | null | undefined) =>
   v == null ? "text-muted-foreground" : v > 0 ? "text-emerald-500" : v < 0 ? "text-red-500" : "";
-const pctOf = (v: number, d: number, capital: number) => `${v > 0 ? "+" : ""}${((100 * v) / capital).toFixed(d)}%`;
+const signedPct = (v: number, d: number) => `${v > 0 ? "+" : ""}${v.toFixed(d)}%`;
 const fmt = (ms: number) => formatDateTime(ms, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** A parsed jfm_observe row (numbers as numbers, plus entry notional). */
@@ -155,11 +155,9 @@ function strategyCapitalAt(rows: PaperRow[], fallback: Map<string, number>) {
 }
 
 /** A selection's capital: one account per (strategy, venue) it trades on. */
-function accountCapital(rows: PaperRow[], capitals: Map<string, number>): number {
-  const accounts = new Set(rows.map((r) => `${strategyOf(r)}|${r.venue}`));
-  let total = 0;
-  for (const a of accounts) total += capitals.get(a.split("|")[0]) ?? FALLBACK_CAPITAL;
-  return total || FALLBACK_CAPITAL;
+function accountCapital(rows: PaperRow[], capitalAt: (k: string, t: number) => number): (t: number) => number {
+  const accounts = [...new Set(rows.map((r) => `${strategyOf(r)}|${r.venue}`))].map((a) => a.split("|")[0]);
+  return (t) => accounts.reduce((sum, k) => sum + capitalAt(k, t), 0) || FALLBACK_CAPITAL;
 }
 
 /** One line on the page: a strategy, a venue and a run, each "all" or a value. */
@@ -219,7 +217,12 @@ function selectionLabel(sel: Selection): string {
     .join(" · ");
 }
 
-function computeStats(shown: PaperRow[], capital: number) {
+/**
+ * Return % adds each episode's PnL over the selection's capital at its signal,
+ * so a paper account resized mid-way (strategyCapitalAt) doesn't shrink or
+ * inflate the episodes on the other side of the change.
+ */
+function computeStats(shown: PaperRow[], capitalAt: (t: number) => number) {
   const n = shown.length;
   const total = shown.reduce((a, r) => a + r.total_pnl, 0);
   const fees = shown.reduce((a, r) => a + r.commission_fee, 0);
@@ -227,14 +230,26 @@ function computeStats(shown: PaperRow[], capital: number) {
   let cum = 0;
   let peak = 0;
   let maxDd = 0;
+  let pct = 0;
+  let peakPct = 0;
+  let maxDdPct = 0;
+  const caps: number[] = [];
   const curve = [...shown]
     .sort((a, b) => a.t_flat - b.t_flat)
     .map((r) => {
+      const cap = capitalAt(r.t_sig);
+      if (caps.at(-1) !== cap) caps.push(cap);
       cum += r.total_pnl;
+      pct += (100 * r.total_pnl) / cap;
       peak = Math.max(peak, cum);
       maxDd = Math.max(maxDd, peak - cum);
-      return { ts: r.t_flat, cum, pct: (100 * cum) / capital };
+      peakPct = Math.max(peakPct, pct);
+      maxDdPct = Math.max(maxDdPct, peakPct - pct);
+      return { ts: r.t_flat, cum, pct };
     });
+  const capital = caps.at(-1) ?? capitalAt(Date.now());
+  // The account sizes the selection ran on, in order, e.g. "50,000 → 5,000".
+  const capLabel = (caps.length ? [...new Set(caps)] : [capital]).map((c) => c.toLocaleString("en-US")).join(" → ");
   const byDay = new Map<string, number>();
   for (const r of shown) byDay.set(taipeiDayKey(r.t_flat), (byDay.get(taipeiDayKey(r.t_flat)) ?? 0) + r.total_pnl);
   const daily = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, pnl]) => ({ day, pnl }));
@@ -247,7 +262,7 @@ function computeStats(shown: PaperRow[], capital: number) {
     byReason.set(k, e);
   }
   const notional = shown.reduce((a, r) => a + (r.notional ?? 0), 0);
-  return { capital, n, total, fees, notional, winRate: n ? wins / n : null, perTrade: n ? total / n : null, maxDd, curve, daily, byReason: [...byReason.entries()] };
+  return { capital, capLabel, retPct: pct, maxDdPct, n, total, fees, notional, winRate: n ? wins / n : null, perTrade: n ? total / n : null, maxDd, curve, daily, byReason: [...byReason.entries()] };
 }
 type PaperStats = ReturnType<typeof computeStats>;
 
@@ -378,21 +393,21 @@ export function PaperContent({
   const rowsB = useMemo(() => (compareStart == null ? allB : allB.filter((r) => r.t_sig >= compareStart)), [allB, compareStart]);
   const capitals = useMemo(() => strategyCapitals(rows), [rows]);
   const capitalAt = useMemo(() => strategyCapitalAt(rows, capitals), [rows, capitals]);
-  const statsA = useMemo(() => computeStats(rowsA, accountCapital(rowsA, capitals)), [rowsA, capitals]);
-  const statsB = useMemo(() => computeStats(rowsB, accountCapital(rowsB, capitals)), [rowsB, capitals]);
+  const statsA = useMemo(() => computeStats(rowsA, accountCapital(rowsA, capitalAt)), [rowsA, capitalAt]);
+  const statsB = useMemo(() => computeStats(rowsB, accountCapital(rowsB, capitalAt)), [rowsB, capitalAt]);
   // A + B as a union, so an episode in both selections is counted once. Each
   // selection is its own 10,000 U account unless one contains the other.
   const combined = useMemo(() => {
-    if (solo) return { rows: rowsA, capital: accountCapital(rowsA, capitals), tag: (): string => "A" };
+    if (solo) return { rows: rowsA, capital: accountCapital(rowsA, capitalAt), tag: (): string => "A" };
     const inA = new Set(rowsA.map(rowKey));
     const inB = new Set(rowsB.map(rowKey));
     const union = [...rowsA, ...rowsB.filter((r) => !inA.has(rowKey(r)))];
     const tag = (r: PaperRow) => (inA.has(rowKey(r)) && inB.has(rowKey(r)) ? "A+B" : inA.has(rowKey(r)) ? "A" : "B");
-    return { rows: union, capital: accountCapital(union, capitals), tag };
-  }, [rowsA, rowsB, capitals, solo]);
+    return { rows: union, capital: accountCapital(union, capitalAt), tag };
+  }, [rowsA, rowsB, capitalAt, solo]);
   const shown = combined.rows;
   const stats = useMemo(() => computeStats(shown, combined.capital), [shown, combined.capital]);
-  const capital = combined.capital;
+  const capital = stats.capLabel;
 
   // Both curves on one timeline, each carried forward between its own trades.
   const compareCurve = useMemo(() => {
@@ -403,6 +418,9 @@ export function PaperContent({
     let ca = 0;
     let cb = 0;
     let cc = 0;
+    let pa = 0;
+    let pb = 0;
+    let pc = 0;
     // Solo plots A alone, so B's episodes must not stretch the timeline.
     const times = [...new Set([...ma.keys(), ...(solo ? [] : mb.keys())])].sort((x, y) => x - y);
     // Every line starts from 0, a minute before the first episode closes.
@@ -413,18 +431,21 @@ export function PaperContent({
         ca = ma.get(ts)?.cum ?? ca;
         cb = mb.get(ts)?.cum ?? cb;
         cc = mc.get(ts)?.cum ?? cc;
+        pa = ma.get(ts)?.pct ?? pa;
+        pb = mb.get(ts)?.pct ?? pb;
+        pc = mc.get(ts)?.pct ?? pc;
         return {
           ts,
           a: ca,
           b: cb,
           c: cc,
-          aPct: (100 * ca) / statsA.capital,
-          bPct: (100 * cb) / statsB.capital,
-          cPct: (100 * cc) / capital,
+          aPct: pa,
+          bPct: pb,
+          cPct: pc,
         };
       }),
     ];
-  }, [statsA, statsB, stats, capital, solo]);
+  }, [statsA, statsB, stats, solo]);
   const compareDaily = useMemo(() => {
     const days = new Map<string, { day: string; a: number; b: number }>();
     for (const d of statsA.daily) days.set(d.day, { day: d.day, a: d.pnl, b: 0 });
@@ -553,14 +574,14 @@ export function PaperContent({
                     <td className="whitespace-nowrap px-2 py-1.5 font-sans">
                       <span className="font-semibold" style={{ color: COMPARE_COLORS[k === "A" ? "a" : "b"] }}>{k}</span> {selectionLabel(sel)}
                     </td>
-                    <td className="px-2 py-1.5 text-right">{st.capital.toLocaleString("en-US")}</td>
-                    <td className={cn("px-2 py-1.5 text-right", tone(st.total))}>{pctOf(st.total, 2, st.capital)}</td>
+                    <td className="px-2 py-1.5 text-right">{st.capLabel}</td>
+                    <td className={cn("px-2 py-1.5 text-right", tone(st.retPct))}>{signedPct(st.retPct, 2)}</td>
                     <td className={cn("px-2 py-1.5 text-right", tone(st.total))}>{usd(st.total)}</td>
                     <td className="px-2 py-1.5 text-right">{st.n}</td>
                     <td className="px-2 py-1.5 text-right">{st.winRate == null ? "—" : `${(st.winRate * 100).toFixed(1)}%`}</td>
                     <td className={cn("px-2 py-1.5 text-right", tone(st.perTrade))}>{usd(st.perTrade, 3)}</td>
                     <td className="px-2 py-1.5 text-right">{usd(st.fees)}</td>
-                    <td className="whitespace-nowrap px-2 py-1.5 text-right">{st.maxDd.toFixed(2)} U · {((100 * st.maxDd) / st.capital).toFixed(2)}%</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right">{st.maxDd.toFixed(2)} U · {st.maxDdPct.toFixed(2)}%</td>
                     <td className="px-2 py-1.5 text-right">{Math.round(st.notional).toLocaleString("en-US")}</td>
                   </tr>
                 ))}
@@ -572,13 +593,13 @@ export function PaperContent({
 
       {(mode === "combine" || solo) && (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        <Stat label={`${solo ? "Return" : "A + B return"} (on ${capital.toLocaleString("en-US")} U)`} value={pctOf(stats.total, 2, capital)} className={tone(stats.total)} />
+        <Stat label={`${solo ? "Return" : "A + B return"} (on ${capital} U)`} value={signedPct(stats.retPct, 2)} className={tone(stats.retPct)} />
         <Stat label="Total PnL (U)" value={usd(stats.total)} className={tone(stats.total)} />
         <Stat label="Trades" value={String(stats.n)} />
         <Stat label="Win rate" value={stats.winRate == null ? "—" : `${(stats.winRate * 100).toFixed(1)}%`} />
         <Stat label="Per trade (U)" value={usd(stats.perTrade, 3)} className={tone(stats.perTrade)} />
         <Stat label="Fees (U)" value={usd(stats.fees)} />
-        <Stat label="Max DD" value={`${stats.maxDd.toFixed(2)} U · ${((100 * stats.maxDd) / capital).toFixed(2)}%`} />
+        <Stat label="Max DD" value={`${stats.maxDd.toFixed(2)} U · ${stats.maxDdPct.toFixed(2)}%`} />
         <Stat label="Volume (entry notional, U)" value={Math.round(stats.notional).toLocaleString("en-US")} />
       </div>
       )}
@@ -590,8 +611,9 @@ export function PaperContent({
             After fees, in flat-time order. Each strategy × venue is its own paper account, sized from its largest fill ÷
             size_frac{" "}
             {solo
-              ? `(${statsA.capital.toLocaleString("en-US")} U).`
-              : `(A ${statsA.capital.toLocaleString("en-US")} U, B ${statsB.capital.toLocaleString("en-US")} U). A + B (combine) counts an episode in both once, and its % is of ${capital.toLocaleString("en-US")} U.`}
+              ? `(${statsA.capLabel} U).`
+              : `(A ${statsA.capLabel} U, B ${statsB.capLabel} U). A + B (combine) counts an episode in both once, and its % is of ${capital} U.`}
+            {" "}When an account was resized mid-way, Return % takes each episode over the size it ran on.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2 px-2 sm:px-6">
@@ -610,7 +632,7 @@ export function PaperContent({
                   [unit === "pct" ? "aPct" : "a"]: { label: `A ${selectionLabel(lineA.sel)}`, color: COMPARE_COLORS.a },
                   ...(solo ? {} : { [unit === "pct" ? "bPct" : "b"]: { label: `B ${selectionLabel(lineB.sel)}`, color: COMPARE_COLORS.b } }),
                   ...(mode === "combine"
-                    ? { [unit === "pct" ? "cPct" : "c"]: { label: `A + B (on ${capital.toLocaleString("en-US")} U)`, color: COMBINED_COLOR } }
+                    ? { [unit === "pct" ? "cPct" : "c"]: { label: `A + B (on ${capital} U)`, color: COMBINED_COLOR } }
                     : {}),
                 }}
                 className="aspect-auto h-[260px] w-full"
